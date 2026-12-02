@@ -42,7 +42,10 @@ const surveyedCount=()=>Object.values(STOPS).filter(s=>s.surveyed).length;
 const defProfile={needs:['vision'],duration:120,age:'senior',bg:'heritage',prefs:{shade:true,quiet:false,wc:true,companion:true},signals:{speed:'بطيئة',stops:3,backtracks:1,dwell:'طويلة'},overrides:{...NOOV},feedback:'none'};
 let P=store.get('montazah.profile.v1',defProfile);
 const saveP=()=>store.set('montazah.profile.v1',P);
+(function(){try{const q=new URLSearchParams(location.search);if(q.get('edit')==='omnia'){store.set('montazah.admin',true);history.replaceState(null,'',location.pathname+'#edit')}}catch(e){}})();
+const isAdmin=()=>store.get('montazah.admin',false)===true;
 let tab=location.hash.slice(1)||'visit';
+if(tab==='edit'&&!isAdmin())tab='visit';
 let openStop=null,scKey=null,speak=store.get('montazah.speak',true);
 const live={on:false,pos:null,acc:null,msg:'',arrived:[],current:null,log:[],watch:null,sim:false,simStep:-1,near:null,samples:[],inside:null};
 
@@ -223,16 +226,17 @@ function viewEdit(){
   <label>الاسم</label><input data-s="${i}:name" value="${esc(s.name)}">
   <div class="grid2"><div><label>خط العرض</label><input inputmode="decimal" data-s="${i}:lat" value="${s.lat.toFixed(6)}"></div><div><label>خط الطول</label><input inputmode="decimal" data-s="${i}:lng" value="${s.lng.toFixed(6)}"></div></div>
   <div class="chips"><button type="button" data-act="shere:${i}">📍 استخدم موقعي الحالي</button></div></details>`).join('')}
-  <div class="card"><h2>النسخ الاحتياطي</h2><div class="chips"><button type="button" data-act="export">تصدير الإعدادات</button><button type="button" data-act="import">استيراد</button><button type="button" class="warn" data-act="reset">إعادة الضبط للقيم المؤقتة</button></div>
+  <div class="card"><h2>النسخ الاحتياطي</h2><div class="chips"><button type="button" data-act="export">تصدير الإعدادات</button><button type="button" data-act="import">استيراد</button><button type="button" data-act="lockEdit">قفل التحرير</button><button type="button" class="warn" data-act="reset">إعادة الضبط للقيم المؤقتة</button></div>
   <textarea id="io" placeholder="هنا يظهر نص التصدير، أو الصق نصًا للاستيراد"></textarea></div>`;
 }
 
 function render(){
   const act=document.activeElement,keep=act&&act.dataset&&(act.dataset.f||act.dataset.s)?{k:act.dataset.f?'f':'s',v:act.dataset.f||act.dataset.s}:null;
   const open=[...document.querySelectorAll('details[open] summary b')].map(b=>b.textContent);
+  if(tab==='edit'&&!isAdmin())tab='visit';
   const v={visit:viewVisit,live:viewLive,committee:viewCommittee,edit:viewEdit}[tab]||viewVisit;
   document.getElementById('app').innerHTML=`<div data-ui="${uiMode()}">${v()}</div>`+
-   `<nav class="tabs" aria-label="التبويبات">${[['visit','الزيارة'],['live','الجولة'],['committee','اللجنة'],['edit','تحرير']].map(([id,l])=>`<button type="button" data-tab="${id}" ${tab===id?'aria-current="page"':''}>${l}</button>`).join('')}</nav>`;
+   `<nav class="tabs" aria-label="التبويبات">${[['visit','الزيارة'],['live','الجولة'],['committee','اللجنة'],...(isAdmin()?[['edit','تحرير']]:[])].map(([id,l])=>`<button type="button" data-tab="${id}" ${tab===id?'aria-current="page"':''}>${l}</button>`).join('')}</nav>`;
   document.querySelectorAll('details summary b').forEach(b=>{if(open.includes(b.textContent))b.closest('details').open=true});
   if(keep){const el=document.querySelector(`[data-${keep.k}="${keep.v}"]`);if(el)el.focus()}
 }
@@ -259,6 +263,7 @@ document.addEventListener('click',e=>{
     case'flag':{const k=x,f=y;const e2=edits.stops[k]=edits.stops[k]||{};e2[f]=!STOPS[k][f];saveEdits();render();return}
     case'here':captureHere(c=>{const e2=edits.stops[x]=edits.stops[x]||{};e2.lat=c.latitude;e2.lng=c.longitude;e2.surveyed=true;saveEdits();render()});return;
     case'shere':captureHere(c=>{const arr=edits.services||SERVICES.map(s=>({...s}));arr[x]={...arr[x],lat:c.latitude,lng:c.longitude,surveyed:true};edits.services=arr;saveEdits();render()});return;
+    case'lockEdit':store.set('montazah.admin',false);tab='visit';history.replaceState(null,'','#visit');render();return;
     case'export':document.getElementById('io').value=JSON.stringify(edits);return;
     case'import':try{const o=JSON.parse(document.getElementById('io').value);if(o&&o.stops){edits=o;saveEdits();render()}else alert('نص غير صالح')}catch{alert('نص غير صالح')}return;
     case'reset':if(t.dataset.confirm){edits={stops:{},services:null};saveEdits();render()}else{t.dataset.confirm='1';t.textContent='اضغط مرة أخرى للتأكيد';}return;
