@@ -15,45 +15,59 @@ const NEED_LABEL = {
   cognitive: "احتياج إدراكي",
   fatigue: "تعب سريع أو كبار سن"
 };
+const PLAN_SRC = "مخطط الموقع العام، كتاب «المنتزه: القصور والحدائق الملكية» (محمد عوض، مكتبة الإسكندرية، 2014)، ص100-101";
+const BOOK = "كتاب «المنتزه: القصور والحدائق الملكية» (عوض، 2014)";
 const STOPS = {
-  s1: { name: "المدخل (١)", note: "نقطة بداية بدون سلالم", paved: true, stairs: false, shade: 1, quiet: 2, sensory: 2, rest: true, wc: true, audio: true, visual: true, dist: 150, min: 5, fac: ["منحدر بميل لطيف (افتراضي)", "عرض الممر مناسب لكرسي متحرك (افتراضي)"], tactile: true, scene: "أنت واقف عند البوابة. أمامك ممر عريض مرصوف يمتد للأمام، وعلى يمينك سور منخفض وأشجار، وعلى يسارك لوحة تعريفية بالحديقة.", tech: "مدخل بمستوى متدرج بدل الدرج، وهو حل شائع للإتاحة في المواقع التراثية دون تغيير الواجهة.", story: "المدخل هو أول ما يراه الزائر، ويُصمَّم عادة ليعطي انطباعًا بالاتساع والترحيب.", quest: "ابحث عن أول لوحة تراها، ماذا تقول؟" },
-  s2: { name: "الحديقة الشمالية", note: "ممر ممهد وعليه ظل", paved: true, stairs: false, shade: 3, quiet: 2, sensory: 2, rest: true, wc: false, audio: true, visual: true, dist: 300, min: 12, fac: ["ممر ممهد (افتراضي)", "أحزمة تنبيه لمسية قبل التقاطع (افتراضي)", "مقعد كل نحو ٥٠ مترًا (افتراضي)"], tactile: true, scene: "أمامك ممر مرصوف تحيط به مساحات خضراء مزروعة، والظل يأتي من الأشجار على الجانبين. الأرض مستوية وتسمع حفيف الأوراق.", tech: "تنظيم الغطاء النباتي حول الممر يخفض حرارة السطح، ومعالجة الأرضيات تؤثر مباشرة على راحة المشي.", story: "الحدائق التراثية صُممت للتنزه البطيء، والمقاعد والظل جزء من تجربة المكان.", quest: "كم نوعًا من النباتات تعدّ في هذا الممر؟" },
-  s3: { name: "نقطة الراحة (١)", note: "مقاعد وظل ومصدر مياه", paved: true, stairs: false, shade: 3, quiet: 3, sensory: 1, rest: true, wc: true, audio: false, visual: true, dist: 100, min: 8, fac: ["مقاعد مظللة (افتراضي)", "مصدر مياه (افتراضي)", "دورة مياه ميسّرة قريبة (افتراضي)"], tactile: false, scene: "أنت في ساحة صغيرة ظليلة بها مقاعد حجرية متجاورة، ومصدر مياه على الجانب الأيمن، وصوت المكان هادئ.", tech: "موقع نقطة الراحة بعد مسافة مناسبة من المدخل يوزّع الجهد على المسار، وهو أحد معايير تصميم المسارات الميسّرة.", story: "نقاط الاستراحة تحوّل الجولة من مجرد مرور إلى تجربة جلوس وتأمل.", quest: "اجلس دقيقة. ما أول صوت تسمعه؟" },
-  s4: { name: "الكشك", note: "مبنى تاريخي بممر ممهد أمامه", paved: true, stairs: false, shade: 2, quiet: 2, sensory: 2, rest: false, wc: false, audio: true, visual: true, dist: 200, min: 10, fac: ["ممر مرصوف أمام المبنى (افتراضي)", "لوحة شرح مكتوبة بخط كبير (افتراضي)"], tactile: true, scene: "أمامك مبنى تراثي بواجهة حجرية وباب خشبي في المنتصف، وأمامه مساحة مرصوفة مستوية. على يسارك لوحة شرح.", tech: "الواجهة الحجرية والفتحات تُظهر منطق الإنشاء التقليدي، ويمكن مقارنته بنظم الإنشاء الحديثة.", story: "هذا المبنى يحمل ذاكرة المكان، وكل تفصيلة في واجهته تحكي عن زمنه.", quest: "ما أول تفصيلة تلفت نظرك في الواجهة؟" },
-  s5: { name: "الشاطئ", note: "ممر رملي جزئيًا", paved: false, stairs: false, shade: 1, quiet: 2, sensory: 3, rest: false, wc: false, audio: false, visual: true, dist: 250, min: 10, fac: ["ممر رملي جزئيًا (افتراضي)"], tactile: false, scene: "تقف قرب الشاطئ، الأرض أمامك رملية جزئيًا، وتسمع الأمواج والرياح عالية نسبيًا.", tech: "التربة الرملية تحتاج معالجة أرضيات مثل ممرات مثبتة حتى تكون صالحة للكراسي المتحركة.", story: "الجمع بين الحديقة والشاطئ يمنح المكان طابعه الخاص.", quest: "هل تشعر بفرق بين صوت الشاطئ وصوت الحديقة؟" },
-  s6: { name: "الحديقة الجنوبية", note: "ممر ممهد وهادئ", paved: true, stairs: false, shade: 2, quiet: 3, sensory: 1, rest: true, wc: true, audio: false, visual: true, dist: 350, min: 14, fac: ["ممر ممهد وهادئ (افتراضي)", "مقاعد ومظلات (افتراضي)", "دورة مياه ميسّرة (افتراضي)"], tactile: true, scene: "أنت في حديقة واسعة هادئة، الممر مرصوف ومحاط بمسطحات خضراء، وتسمع أصواتًا خفيفة بعيدة.", tech: "اتساع المسطحات وقلة العناصر المزعجة يسهّلان قراءة المكان بصريًا وسمعيًا.", story: "الحديقة الجنوبية هي الأهدأ في الجولة، وتناسب من يحب التأمل.", quest: "كم لونًا يمكنك عدّه من مكانك؟" },
-  s7: { name: "المدرج", note: "سلالم ومدرجات", paved: false, stairs: true, shade: 1, quiet: 1, sensory: 3, rest: false, wc: false, audio: false, visual: true, dist: 120, min: 6, fac: ["مدرجات وسلالم (افتراضي)"], tactile: false, scene: "أمامك مدرجات حجرية متدرجة تنزل لأسفل، والمكان مفتوح وصوته يتردد.", tech: "المدرجات تتطلب حلولًا بديلة مثل منحدرات جانبية لتحقيق الإتاحة.", story: "المدرج مكان للتجمع والعروض في الحدائق التراثية.", quest: "تخيّل عرضًا يُقام هنا، من يجلس أين؟" },
-  s8: { name: "الممر الهادئ", note: "بعيد عن مناطق الزحام", paved: true, stairs: false, shade: 3, quiet: 3, sensory: 1, rest: true, wc: false, audio: true, visual: false, dist: 200, min: 9, fac: ["ممر هادئ مظلل (افتراضي)", "مقعد في منتصفه (افتراضي)"], tactile: true, scene: "أنت في ممر ضيق نسبيًا ومظلل، بعيد عن الزحام، وصوت المكان منخفض والأرض مستوية.", tech: "الممرات الهادئة المظللة تقلل الحمل الحسي، وهي مهمة لمستخدمي طيف التوحد.", story: "هذا الممر مخصص للمشي الهادئ بعيدًا عن حركة الزوار.", quest: "خذ نفسًا عميقًا. ماذا تلاحظ حولك؟" }
+  gate_main: { name: "البوابة الرئيسية", note: "المدخل الرئيسي غرب الحديقة", paved: true, stairs: false, shade: 1, quiet: 1, sensory: 3, rest: false, wc: false, audio: true, visual: true, min: 5, fac: ["مدخل واسع أمامه ساحة انتظار (افتراضي)"], tactile: false, scene: "أنت واقف عند البوابة الرئيسية في الجهة الغربية. أمامك ساحة مفتوحة تتفرع منها طرق الحديقة الداخلية (وصف افتراضي يُراجع ميدانيًا).", tech: "نقطة الانطلاق في معظم الجولات؛ يراعى قربها من مواقف السيارات عند التقييم الميداني.", story: "البوابة الرئيسية هي مدخل الحديقة الأشهر من جهة طريق الكورنيش، وتظهر على مخطط الموقع العام.", quest: "عدّ اللوحات الإرشادية عند البوابة. هل فيها لوحة برايل أو رموز واضحة؟", planPos: [1600, 1415], src: PLAN_SRC, factSrc: PLAN_SRC },
+  windmill: { name: "الطاحونة", note: "عنصر تاريخي جنوب الموقع", paved: true, stairs: false, shade: 2, quiet: 3, sensory: 1, rest: true, wc: false, audio: true, visual: true, min: 7, fac: ["ممر داخلي واسع (افتراضي)"], tactile: false, scene: "تقف في منطقة هادئة من الحديقة قرب مبنى الطاحونة القديم، والمسطحات الخضراء حولك (وصف افتراضي يُراجع ميدانيًا).", tech: "الطاحونة من العناصر التاريخية الموثقة في الكتاب بالصور والرسومات.", story: "الطاحونة من المعالم القديمة في جنوب الحديقة، ووثّقها كتاب المنتزه بصور ورسومات.", quest: "لماذا تعتقد أن طاحونة وُجدت داخل حديقة ملكية؟", planPos: [1720, 1395], src: PLAN_SRC, factSrc: BOOK + "، ص236-237" },
+  water_tank: { name: "خزان المياه", note: "برج مياه من عهد الملك فاروق", paved: true, stairs: false, shade: 1, quiet: 2, sensory: 2, rest: false, wc: false, audio: true, visual: true, min: 6, fac: ["مساحة مفتوحة حول البرج (افتراضي)"], tactile: false, scene: "أمامك برج مياه مرتفع وسط مساحة مفتوحة من الحديقة (وصف افتراضي يُراجع ميدانيًا).", tech: "البرج جزء من البنية التحتية التاريخية للموقع الملكي.", story: "خزان المياه من إضافات عهد الملك فاروق، وصممه المعماري مصطفى باشا فهمي ضمن مجموعة شملت الكوبري وكشك الشاي ومحطتي الشرطة والقطار.", quest: "كيف كانت الحدائق الملكية تروى قبل الشبكات الحديثة؟", planPos: [1710, 1192], src: PLAN_SRC, factSrc: BOOK + "، ص72-73" },
+  royal_guest: { name: "قصر الضيافة الملكي", note: "مبنى ضيافة ملكي في قلب الحديقة", paved: true, stairs: false, shade: 2, quiet: 2, sensory: 2, rest: true, wc: true, audio: true, visual: true, min: 8, fac: ["ساحة مرصوفة أمام المبنى (افتراضي)"], tactile: false, scene: "تقف في قلب الحديقة أمام مبنى ملكي، وحولك ممرات مشجرة تتقاطع عند دوار قريب (وصف افتراضي يُراجع ميدانيًا).", tech: "موقعه المركزي عند تقاطع الممرات الرئيسية يجعله نقطة توجيه مهمة في المسارات.", story: "قصر الضيافة الملكي من مباني العهد الملكي في قلب الحديقة، ويظهر على مخطط الموقع العام.", quest: "ارسم في خيالك شكل المبنى من الواجهة. كم شباكًا تتوقع؟", planPos: [1758, 952], src: PLAN_SRC, factSrc: PLAN_SRC },
+  clock: { name: "برج الساعة", note: "برج مميز في وسط الحديقة", paved: true, stairs: false, shade: 1, quiet: 2, sensory: 2, rest: true, wc: true, audio: true, visual: true, min: 7, fac: ["ميدان مفتوح حول البرج (افتراضي)"], tactile: false, scene: "أنت في ميدان مفتوح يتوسطه برج الساعة، وتتفرع منه ممرات الحديقة في كل الاتجاهات (وصف افتراضي يُراجع ميدانيًا).", tech: "البرج علامة بصرية تساعد الزائر على التوجه داخل الحديقة، ووثقه الكتاب بالصور.", story: "برج الساعة من معالم وسط الحديقة، ووثّقه الكتاب بالصور مع المحلات المحيطة به.", quest: "لماذا تُبنى أبراج الساعة في الساحات العامة؟", planPos: [2104, 1041], src: PLAN_SRC, factSrc: BOOK + "، ص234-235 (صور)" },
+  salamlek: { name: "قصر السلاملك", note: "أقدم قصور المنتزه، 1892", paved: true, stairs: true, shade: 2, quiet: 2, sensory: 2, rest: true, wc: true, audio: true, visual: true, min: 12, fac: ["مدخل فندقي رئيسي (افتراضي)", "وجود سلالم عند المدخل التاريخي (افتراضي)"], tactile: false, scene: "أمامك قصر تاريخي بواجهة غنية التفاصيل وسط حديقة، وهو يعمل فندقًا اليوم (وصف افتراضي يُراجع ميدانيًا).", tech: "طراز نمساوي منتقى (إكليكتيك) مستوحى من أديرجة الصيد النمساوية، بتصميم المعماري ديمتري فابريسيوس باشا.", story: "بناه الخديوي عباس حلمي الثاني سنة 1892 مقرًا صيفيًا، بعد أن أعجب بجمال الموقع في إحدى رحلاته. بعد 1952 تحول مع الحرملك إلى فندق وكازينو.", quest: "قارن بين واجهة السلاملك وواجهة الحرملك. أيهما أقدم في الطراز؟", planPos: [2360, 1030], src: PLAN_SRC, factSrc: BOOK + "، ص18-19 و88-89" },
+  greenhouse: { name: "المشتل الملكي", note: "صوبة نباتات ملكية", paved: true, stairs: false, shade: 3, quiet: 3, sensory: 1, rest: true, wc: true, audio: true, visual: true, min: 8, fac: ["منطقة مظللة بالأشجار (افتراضي)"], tactile: false, scene: "أنت قرب المشتل الملكي في منطقة كثيفة الزراعة والظل، في الجهة الشرقية من الحديقة (وصف افتراضي يُراجع ميدانيًا).", tech: "الصوبة الملكية جزء من منظومة الزراعة التاريخية للموقع، ووثقها الكتاب بالصور.", story: "المشتل الملكي كان يمد قصور المنتزه بالنباتات والزهور، ووثّقه الكتاب بصور تفصيلية.", quest: "كم لونًا من ألوان الزهور يمكنك أن تعدّ حولك؟", planPos: [2594, 1018], src: PLAN_SRC, factSrc: BOOK + "، ص224-225 (صور)" },
+  palestine: { name: "فندق فلسطين", note: "بُني لقمة عربية سنة 1964", paved: true, stairs: false, shade: 1, quiet: 2, sensory: 2, rest: true, wc: true, audio: true, visual: true, min: 7, fac: ["مدخل فندقي حديث نسبيًا (افتراضي)"], tactile: false, scene: "تقف أمام فندق كبير يطل على خليج هادئ، وبجواره شاطئ سميراميس (وصف افتراضي يُراجع ميدانيًا).", tech: "عمارة ستينيات القرن العشرين، تختلف عن الطراز الملكي للقصور الأقدم.", story: "بُني فندق فلسطين سنة 1964 لاستضافة القمة العربية، وهو من أحدث إضافات الموقع الكبرى.", quest: "لماذا اختيرت المنتزه لاستضافة قمة عربية؟", planPos: [2104, 848], src: PLAN_SRC, factSrc: BOOK + "، ص88-89" },
+  haramlek: { name: "قصر الحرملك", note: "بناه الملك فؤاد سنة 1927", paved: true, stairs: true, shade: 2, quiet: 2, sensory: 2, rest: false, wc: false, audio: true, visual: true, min: 12, fac: ["ساحة أمام القصر (افتراضي)", "سلالم عند المدخل الرئيسي (افتراضي)"], tactile: false, scene: "أمامك قصر الحرملك ببرجه المميز، على رابية تطل على البحر من ثلاث جهات (وصف افتراضي يُراجع ميدانيًا).", tech: "بُني بإشراف مهندسين ومقاولين إيطاليين، وأثناء بنائه سنة 1926 اكتُشفت مقابر رومانية في الموقع.", story: "بناه الملك فؤاد سنة 1927، وهو اليوم بيت ضيافة رسمي. وفي عهد الملك فاروق أضيفت إليه ملحقات صممها مصطفى باشا فهمي.", quest: "تخيل الموقع قبل بناء القصر: غابة ورمال وبحر. ماذا تغير؟", planPos: [1949, 791], src: PLAN_SRC, factSrc: BOOK + "، ص6-7 و10-11 و88-89" },
+  sadat: { name: "كابينة الرئيس السادات", note: "كابينة منحوتة في الصخر", paved: false, stairs: true, shade: 1, quiet: 3, sensory: 1, rest: false, wc: true, audio: true, visual: true, min: 7, fac: ["طريق قرب الصخور والشاطئ (افتراضي)"], tactile: false, scene: "تقترب من ساحل صخري، والكابينة منحوتة في الصخر وبجوارها حمام سباحة طبيعي محفور في الصخر (وصف افتراضي يُراجع ميدانيًا).", tech: "نموذج للبناء المتكيف مع الطبيعة: كابينة منحوتة في الصخر المكشوف مع حوض سباحة صخري طبيعي.", story: "كان الرئيس السادات يقضي بعض عطلات الصيف في هذه الكابينة، وهي منحوتة في الصخر وملحق بها حوض سباحة طبيعي محفور في الصخر.", quest: "كيف استخدم البناء الصخر الطبيعي بدلًا من هدمه؟", planPos: [1612, 583], src: PLAN_SRC, factSrc: BOOK + "، ص94-95" },
+  lighthouse: { name: "الفنار", note: "على لسان صخري في البحر", paved: false, stairs: false, shade: 1, quiet: 3, sensory: 2, rest: true, wc: false, audio: true, visual: true, min: 8, fac: ["ممشى على اللسان الصخري (افتراضي)"], tactile: false, scene: "تمشي على لسان ممتد في البحر حتى تصل إلى الفنار، والماء حولك من الجانبين (وصف افتراضي يُراجع ميدانيًا).", tech: "الفنار ومرسى اليخوت موثقان في الكتاب برسومات مقطعية للسان.", story: "يقف الفنار في أقصى لسان المنتزه، وهو علامة المكان البحرية الأشهر، ووثّقه الكتاب بصور ورسومات.", quest: "ما وظيفة الفنار قديمًا وحديثًا؟", planPos: [2188, 458], src: PLAN_SRC, factSrc: BOOK + "، ص214-215 (صور)" },
+  tea: { name: "جزيرة الشاي وقصر الشاي", note: "جزيرة يربطها كوبري تاريخي", paved: false, stairs: true, shade: 2, quiet: 3, sensory: 1, rest: true, wc: true, audio: true, visual: true, min: 12, fac: ["كوبري يصل إلى الجزيرة (افتراضي)", "احتمال درجات على الكوبري (افتراضي)"], tactile: false, scene: "تعبر كوبري طويلًا فوق الماء إلى جزيرة صغيرة فيها قصر الشاي وسط الأشجار (وصف افتراضي يُراجع ميدانيًا).", tech: "الكوبري وكشك الشاي من تصميم مصطفى باشا فهمي في عهد الملك فاروق، على طراز إحياء الطرز الكلاسيكية.", story: "أضاف الملك فاروق كشك الشاي والكوبري الذي يربط الجزيرة بالقصور الملكية، بتصميم مصطفى باشا فهمي. وعُثر في الجزيرة على شظايا ومراسٍ وتيجان أعمدة تشير إلى استخدام الموقع ميناءً في العصور القديمة.", quest: "عدّ فتحات الكوبري وأنت تعبره.", planPos: [2429, 308], src: PLAN_SRC, factSrc: BOOK + "، ص10-11 و72-73" },
+  gate_station: { name: "باب المحطة", note: "مدخل جنوبي قرب محطة القطار القديمة", paved: true, stairs: false, shade: 1, quiet: 2, sensory: 2, rest: false, wc: true, audio: true, visual: true, min: 5, fac: ["مدخل فرعي على شارع ملك حفني (افتراضي)"], tactile: false, scene: "أنت عند الباب الجنوبي للحديقة قرب موقع محطة القطار القديمة (وصف افتراضي يُراجع ميدانيًا).", tech: "سمّي الباب على محطة القطار، وهي من إضافات عهد فاروق بتصميم مصطفى باشا فهمي.", story: "من إضافات عهد الملك فاروق محطتا الشرطة والقطار، بتصميم مصطفى باشا فهمي، وبقي اسم المحطة على هذا الباب.", quest: "ابحث عن أثر خط القطار القديم قرب الباب.", planPos: [2177, 1390], src: PLAN_SRC, factSrc: BOOK + "، ص72-73" },
+  gate_maamoura: { name: "باب المعمورة", note: "المدخل الشرقي نحو المعمورة", paved: true, stairs: false, shade: 1, quiet: 2, sensory: 2, rest: false, wc: true, audio: true, visual: true, min: 5, fac: ["مدخل فرعي شرقي (افتراضي)"], tactile: false, scene: "أنت عند الباب الشرقي للحديقة المؤدي نحو منطقة المعمورة (وصف افتراضي يُراجع ميدانيًا).", tech: "المدخل الشرقي يربط الحديقة بحي المعمورة المجاور.", story: "باب المعمورة هو المدخل الشرقي للحديقة، ويظهر على مخطط الموقع العام.", quest: "قارن بين حركة الزوار عند هذا الباب والبوابة الرئيسية.", planPos: [2742, 1230], src: PLAN_SRC, factSrc: PLAN_SRC }
 };
-const POS = { s1: [0, 0], s2: [0, -120], s3: [80, -170], s4: [190, -130], s5: [260, 60], s6: [-120, -190], s7: [300, 150], s8: [-80, -60] };
-Object.entries(POS).forEach(([k, p]) => {
-  STOPS[k].pos = p;
-});
 const SERVICES = [
-  { name: "دورة مياه ميسّرة (عند المدخل)", kind: "wc", pos: [10, 25] },
-  { name: "دورة مياه ميسّرة (عند نقطة الراحة)", kind: "wc", pos: [90, -160] },
-  { name: "دورة مياه ميسّرة (الحديقة الجنوبية)", kind: "wc", pos: [-115, -180] },
-  { name: "مقاعد راحة (الحديقة الشمالية)", kind: "rest", pos: [20, -100] },
-  { name: "مقاعد راحة (نقطة الراحة)", kind: "rest", pos: [75, -165] },
-  { name: "مقاعد راحة (الممر الهادئ)", kind: "rest", pos: [-75, -70] },
-  { name: "مصدر مياه شرب", kind: "water", pos: [85, -175] },
-  { name: "نقطة إسعافات أولية", kind: "aid", pos: [40, 20] }
+  { name: "دورة مياه (جزيرة الشاي)", kind: "wc", planPos: [2415, 350], src: PLAN_SRC },
+  { name: "دورة مياه (شاطئ نفرتاري)", kind: "wc", planPos: [1772, 578], src: PLAN_SRC },
+  { name: "دورة مياه (قرب برج الساعة)", kind: "wc", planPos: [1971, 1087], src: PLAN_SRC },
+  { name: "دورة مياه (قرب السلاملك)", kind: "wc", planPos: [2409, 1161], src: PLAN_SRC },
+  { name: "دورة مياه (قرب المشتل)", kind: "wc", planPos: [2602, 1300], src: PLAN_SRC },
+  { name: "دورة مياه (قرب باب المحطة)", kind: "wc", planPos: [2662, 1401], src: PLAN_SRC },
+  { name: "عيادة الإسعافات الأولية", kind: "aid", planPos: [1515, 1028], src: PLAN_SRC },
+  { name: "انتظار سيارات (جزيرة الشاي)", kind: "parking", planPos: [2436, 277], src: PLAN_SRC },
+  { name: "انتظار سيارات (شاطئ نفرتاري)", kind: "parking", planPos: [1685, 658], src: PLAN_SRC },
+  { name: "انتظار سيارات (قرب كليوباترا)", kind: "parking", planPos: [1755, 592], src: PLAN_SRC },
+  { name: "انتظار سيارات (قرب سبكترا)", kind: "parking", planPos: [1560, 848], src: PLAN_SRC },
+  { name: "انتظار سيارات (شاطئ عايدة)", kind: "parking", planPos: [1418, 1182], src: PLAN_SRC }
 ];
-const KIND_LABEL = { wc: "أقرب دورة مياه ميسّرة", rest: "أقرب مكان للراحة", water: "أقرب مياه شرب", aid: "أقرب إسعافات أولية" };
-const dist2 = (a, b) => Math.round(Math.hypot(a[0] - b[0], a[1] - b[1]) / 10) * 10;
+const KIND_LABEL = { wc: "أقرب دورة مياه", aid: "أقرب إسعافات أولية", parking: "أقرب انتظار سيارات" };
+const M_PER_PX = 0.93;
+const PATH_FACTOR = 1.2;
+const leg = (a, b) => Math.round(Math.hypot(a[0] - b[0], a[1] - b[1]) * M_PER_PX * PATH_FACTOR / 10) * 10;
 const ROUTES = [
-  { id: "A", name: "مسار (أ): الحديقة الشمالية والكشك", stops: ["s1", "s2", "s3", "s4"] },
-  { id: "B", name: "مسار (ب): الممر الهادئ", stops: ["s1", "s8", "s3"] },
-  { id: "C", name: "مسار (ج): الشاطئ والمدرج", stops: ["s1", "s5", "s7"] },
-  { id: "D", name: "مسار (د): المسار القصير", stops: ["s1", "s2", "s3"] },
-  { id: "E", name: "مسار (هـ): الحديقة الجنوبية", stops: ["s1", "s6", "s3", "s4"] },
-  { id: "F", name: "مسار (و): الجولة الكاملة", stops: ["s1", "s2", "s3", "s6", "s4"] }
+  { id: "A", name: "مسار (أ): القصور الملكية", stops: ["gate_main", "water_tank", "royal_guest", "clock", "salamlek", "greenhouse"] },
+  { id: "B", name: "مسار (ب): البحر والفنار وجزيرة الشاي", stops: ["gate_main", "sadat", "haramlek", "palestine", "lighthouse", "tea"] },
+  { id: "C", name: "مسار (ج): المسار القصير", stops: ["gate_main", "windmill", "clock", "salamlek"] },
+  { id: "D", name: "مسار (د): الجولة الكاملة", stops: ["gate_main", "windmill", "water_tank", "royal_guest", "clock", "salamlek", "greenhouse", "palestine", "haramlek", "sadat", "lighthouse", "tea"] },
+  { id: "E", name: "مسار (هـ): من باب المعمورة", stops: ["gate_maamoura", "greenhouse", "salamlek", "clock", "haramlek", "tea"] },
+  { id: "F", name: "مسار (و): من باب المحطة", stops: ["gate_station", "water_tank", "royal_guest", "clock", "haramlek"] }
 ];
 let ROUTE_AGG = [];
 function rebuild() {
   ROUTE_AGG = ROUTES.map((r) => {
     const list = r.stops.map((k) => STOPS[k]);
     const n = list.length;
+    let dist = 0;
+    for (let i = 1; i < n; i++) dist += leg(list[i - 1].planPos, list[i].planPos);
+    const walkMin = Math.round(dist / 55);
+    const min = list.reduce((a, s) => a + s.min, 0) + walkMin;
     return {
       id: r.id,
       name: r.name,
@@ -68,8 +82,8 @@ function rebuild() {
       audio: list.filter((s) => s.audio).length,
       visual: list.filter((s) => s.visual).length,
       tactile: list.filter((s) => s.tactile).length,
-      dist: list.reduce((a, s) => a + s.dist, 0),
-      min: list.reduce((a, s) => a + s.min, 0)
+      dist,
+      min
     };
   });
 }
@@ -136,8 +150,8 @@ function assistLines(stop, c, next) {
     return l;
   }
   if (c.needs.has("vision")) l.push({ label: "وصف المشهد (محاكاة)", text: stop.scene });
-  if (c.needs.has("vision")) l.push({ label: "تنبيه عوائق", text: next ? next.stairs ? "تحذير: المحطة التالية فيها سلالم." : next.paved ? "الطريق للمحطة التالية ممهد وبدون عوائق معروفة (افتراضي)." : "تنبيه: الطريق للمحطة التالية غير ممهد بالكامل." : "هذه آخر محطة. المسار ينتهي هنا." });
-  if (c.needs.has("sensory") && next) l.push({ label: "تنبيه قبل المحطة التالية", text: next.quiet <= 2 || next.sensory >= 2 ? `المحطة التالية (${next.name}) أكثر حركة وصوتًا من هذه. يمكنك الاستعداد أو أخذ استراحة هنا.` : `المحطة التالية (${next.name}) هادئة مثل هذه.` });
+  if (c.needs.has("vision")) l.push({ label: "تنبيه عوائق", text: next ? next.stairs ? "تحذير: المحطة التالية فيها سلالم (افتراضي)." : next.paved ? "الطريق للمحطة التالية ممهد وبدون عوائق معروفة (افتراضي)." : "تنبيه: الطريق للمحطة التالية غير ممهد بالكامل (افتراضي)." : "هذه آخر محطة. المسار ينتهي هنا." });
+  if (c.needs.has("sensory") && next) l.push({ label: "تنبيه قبل المحطة التالية", text: next.quiet <= 2 || next.sensory >= 2 ? `المحطة التالية (${next.name}) أكثر حركة وصوتًا من هذه (افتراضي). يمكنك الاستعداد أو أخذ استراحة هنا.` : `المحطة التالية (${next.name}) هادئة مثل هذه (افتراضي).` });
   if (c.needs.has("hearing")) l.push({ label: "تعليق نصي مكتوب", text: stop.story });
   if (c.needs.has("cognitive") || c.clearer) l.push({ label: "خطوة مبسطة", text: `${stop.note}. بعد الانتهاء تابع إلى المحطة التالية في القائمة.` });
   if (c.age === "child") l.push({ label: "سؤال تأمل", text: stop.quest });
@@ -147,9 +161,10 @@ function assistLines(stop, c, next) {
   if (c.detailed && c.bg !== "eng") l.push({ label: "للتعمق", text: stop.tech });
   if (c.detailed && c.bg === "eng") l.push({ label: "للتعمق", text: stop.story });
   if (c.needs.has("mobility") || c.needs.has("vision") || c.needs.has("fatigue")) l.push({ label: "تسهيلات الحركة على المحطة", text: stop.fac.join("، ") });
+  l.push({ label: "مصدر المعلومة", text: stop.factSrc });
   return l;
 }
-const ARABIC_NUMBERS = ["١.", "٢.", "٣.", "٤.", "٥.", "٦."];
+const ARABIC_NUMBERS = ["١.", "٢.", "٣.", "٤.", "٥.", "٦.", "٧.", "٨.", "٩.", "١٠.", "١١.", "١٢."];
 function minText(n) {
   if (n === 1) return "دقيقة واحدة";
   if (n === 2) return "دقيقتان";
@@ -206,17 +221,17 @@ function evaluate(route, c) {
 }
 function reasonsFor(route, c) {
   const r = [];
-  if (c.needs.has("mobility")) r.push("المسار كله ممرات ممهدة بدون سلالم.");
-  if (c.needs.has("sensory") || c.prefs.quiet || c.overrides.quiet) r.push("مؤثرات حسية منخفضة وابتعاد عن مناطق الازدحام.");
-  if (c.prefs.shade || c.overrides.shade) r.push("ظل على معظم خطوات المسار.");
-  if (c.prefs.wc) r.push(route.wc ? "دورة مياه ميسّرة على المسار." : "لا توجد دورة مياه ميسّرة مباشرة على المسار.");
+  if (c.needs.has("mobility")) r.push("المسار كله ممرات ممهدة بدون سلالم (افتراضي).");
+  if (c.needs.has("sensory") || c.prefs.quiet || c.overrides.quiet) r.push("مؤثرات حسية منخفضة وابتعاد عن مناطق الازدحام (افتراضي).");
+  if (c.prefs.shade || c.overrides.shade) r.push("ظل على معظم خطوات المسار (افتراضي).");
+  if (c.prefs.wc) r.push(route.wc ? "توجد دورات مياه قرب محطات المسار (حسب مخطط الموقع)." : "لا توجد دورة مياه قريبة من محطات المسار (حسب مخطط الموقع).");
   if (c.needs.has("fatigue") || c.overrides.rest) r.push(restPhrase(route.rest));
   if (c.needs.has("vision")) r.push(audioPhrase(route.audio), `أحزمة تنبيه لمسية في ${route.tactile} من ${route.list.length} محطات (افتراضي).`);
   if (c.age === "senior") r.push("إيقاع أهدأ يناسب الفئة العمرية ٦٠ فأكثر.");
   if (c.age === "child") r.push("محطات أطول مسافة نسبيًا لأن الأطفال يحتاجون حركة.");
   if (c.bg === "eng") r.push("محتوى معماري تقني في كل محطة يناسب الخلفية الهندسية.");
   if (c.needs.has("hearing")) r.push("إرشاد بصري مكتوب في معظم المحطات.");
-  r.push(`مدة المسار نحو ${route.min} دقيقة من أصل ${c.duration} دقيقة متاحة.`);
+  r.push(`مدة المسار نحو ${route.min} دقيقة (تقديري) من أصل ${c.duration} دقيقة متاحة.`);
   return r;
 }
 function compute(c) {
@@ -236,12 +251,12 @@ function compute(c) {
 }
 function tagsFor(stop, c) {
   const t = [];
-  if (stop.paved) t.push("ممر ممهد");
-  if (!stop.stairs) t.push("بدون سلالم");
-  if (stop.shade >= 2) t.push("ظل");
-  if (stop.quiet >= 3) t.push("هادئ");
-  if (stop.rest) t.push("نقطة راحة");
-  if (stop.wc) t.push("دورة مياه ميسّرة");
+  if (stop.paved) t.push("ممر ممهد (افتراضي)");
+  if (!stop.stairs) t.push("بدون سلالم (افتراضي)");
+  if (stop.shade >= 2) t.push("ظل (افتراضي)");
+  if (stop.quiet >= 3) t.push("هادئ (افتراضي)");
+  if (stop.rest) t.push("نقطة راحة (افتراضي)");
+  if (stop.wc) t.push("دورة مياه قريبة (من المخطط)");
   if (stop.audio && (c.needs.has("vision") || c.needs.has("hearing"))) t.push("إرشاد صوتي");
   if (stop.visual && c.needs.has("hearing")) t.push("إرشاد بصري");
   return t.filter((tag) => !stop.note.includes(tag)).join("، ");

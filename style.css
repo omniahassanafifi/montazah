@@ -33,3 +33,4 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:.8em}
 [data-ui="large"]{font-size:1.22em;line-height:1.6}
 [data-ui="large"] button{min-height:58px;border:2px solid #1f2933}
 [data-ui="large"] button[aria-pressed="true"],[data-ui="large"] button.primary{background:#1f2933}
+.src{display:block;color:#8a6d3b;font-size:.8em;margin-top:2px}
