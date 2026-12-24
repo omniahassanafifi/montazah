@@ -1,4 +1,5 @@
 import * as L from './logic.js';
+import { modelStatus, classify, classifyRules } from './model.js';
 const {STOPS,SERVICES,ROUTES,KIND_LABEL,NEEDS,NEED_LABEL,EMOJI,AGES,BGS,AGE_LABEL,BG_LABEL,buildCtx,analyzeSignals,assistLines,reasonsFor,compute,tagsFor,minText,restShort,ARABIC_NUMBERS,SCENARIOS,scenarioContext,NOOV,rebuild}=L;
 
 /* ---------- storage (works in an installed app / normal browser) ---------- */
@@ -136,11 +137,46 @@ function routeHtml(r,c,showAssist){
 }
 function unitsHtml(units){return units.map(u=>`<div class="row"><b>${esc(u.unit)}: ${esc(u.reading)}</b><span class="muted">الاستنتاج: ${esc(u.inference)}. الأثر: ${esc(u.effect)}.</span></div>`).join('')}
 
+/* ---------- model layer (v0 rules / trained tree) ---------- */
+function modelLine(){
+  const s=modelStatus();
+  if(s.active.kind==='tree'){
+    const m=s.active.meta||{};
+    const bits=['الموديل النشط: مدرَّب — شجرة قرار، نسخة '+s.active.version];
+    if(m.nCases)bits.push(m.nCases+' حالة');
+    if(m.accuracy!=null)bits.push('دقة '+Math.round(m.accuracy*100)+'%');
+    if(m.trainedAt)bits.push('تدريب '+m.trainedAt);
+    return bits.join('، ')+'.';
+  }
+  return 'الموديل النشط: v0 — القواعد المكتوبة. لسه مفيش موديل مدرَّب على بيانات حقيقية.';
+}
+function needNames(list){return list&&list.length?list.map(n=>NEED_LABEL[n]).join('، '):'لا شيء';}
+function modelCard(){
+  const s=modelStatus();
+  const rows=Object.keys(SCENARIOS).map(k=>{
+    const sc=SCENARIOS[k];
+    const base={needs:sc.needs,duration:sc.duration,age:sc.age,bg:sc.bg,prefs:sc.prefs,signals:sc.signals,feedback:'none'};
+    const r=classifyRules(base),a=classify(base);
+    return `<div class="row"><b>${esc(sc.title)}</b><span class="muted">القواعد: ${esc(needNames(r.added))} — الموديل النشط: ${esc(needNames(a.added))}</span></div>`;
+  }).join('');
+  return `<div class="card"><h2>طبقة الموديل</h2>
+  <p>${esc(modelLine())}</p>
+  <p class="muted">الموديل ياخد إجابات الزائر. وياخد كمان اللي التطبيق رصده من سلوكه: السرعة، عدد التوقفات، الرجوع عن المسار، مدة البقاء عند المحطة. ويطلع منه احتياجات الزائر. بعد كده قواعد التوجيه تختار المسار.</p>
+  ${s.active.kind==='rules'?'<p class="muted">دلوقتي الموديل هو القواعد نفسها مكتوبة بالكود (v0). ثابتة ومعلنة، وتقدر اللجنة تراجعها سطر سطر.</p>':'<p class="muted">الموديل النشط شجرة قرار مدرَّبة على حالات حقيقية. والقواعد ما زالت موجودة، وهي خط الأساس اللي بنقارن بيه.</p>'}
+  <p class="muted">بعد الزيارة الميدانية، شجرة قرار مدرَّبة تتحمّل من ملف <b>trained.js</b>. التطبيق يستخدمها بدل القواعد من غير تغيير أي كود. ولو الملف فاضي أو فيه خطأ، يرجع للقواعد لوحده.</p>
+  <p class="muted">الشجرة بتتدرب على حالات معلَّمة: كل زائر وتصنيفه الصح اللي إنت أو الخبراء كتبتوه.</p>
+  <p class="muted">قاعدة أمان: الموديل يضيف احتياجًا، ولا يشيل احتياجًا أعلنه الزائر بنفسه.</p>
+  <h3>نفس الحالات: القواعد مقابل الموديل النشط</h3>${rows}
+  ${s.active.kind==='rules'?'<p class="muted">الموديل النشط هو القواعد نفسها، فالسطرين متطابقين. بعد تحميل شجرة مدرَّبة هيختلفوا، والفرق هو اللي يُقاس.</p>':''}
+  <p class="src">مدخلات الموديل: ${esc(s.features.map(f=>f.label).join('، '))}</p></div>`;
+}
+
 const SRC_BANNER='أسماء المحطات وتوزيعها من مخطط الموقع العام في كتاب «المنتزه: القصور والحدائق الملكية» (محمد عوض، مكتبة الإسكندرية، 2014، ص100-101). المخطط تخطيطي وليس بمقياس، وقد يسبق أعمال التطوير التي بدأت نحو 2020. كل خصائص الإتاحة (تمهيد، سلالم، ظل، هدوء) افتراضية لحين الرصد الميداني.';
 
 function viewVisit(){
   const c=ctx(),res=compute(c),kid=P.age==='child';
-  const learned=[...P.needs.map(n=>NEED_LABEL[n]),...(c.needs.has('fatigue')&&!P.needs.includes('fatigue')?['تعب سريع (من الإشارات أو العمر)']:[])];
+  const extraNeeds=(c.modelAdded||[]).filter(n=>!P.needs.includes(n));
+  const learned=[...P.needs.map(n=>NEED_LABEL[n]),...extraNeeds.map(n=>NEED_LABEL[n]+' (من السلوك أو العمر)')];
   return `<h1>${kid?'مغامرة حديقة المنتزه 🌿':'الإتاحة الشاملة في حديقة المنتزه'}</h1>
   <div class="banner">${surveyedCount()===0?SRC_BANNER+' إحداثيات المحطات مستنتجة من المخطط ولم تُرصد ميدانيًا بعد، ودقتها قد تتجاوز 100 متر.':`${surveyedCount()} من ${Object.keys(STOPS).length} محطات لها إحداثيات مرصودة ميدانيًا.`}</div>
   <div class="card"><h2>${kid?'احكيلنا عنك! 🌟':'من أنت وماذا تحتاج؟'}</h2><p class="muted">لا يُطلب اسم ولا تشخيص. ملفك يُحفظ على جهازك فقط.</p>
@@ -149,8 +185,9 @@ function viewVisit(){
   <label>الخلفية</label><div class="chips">${BGS.map(a=>chip(a.label,P.bg===a.value,'bg:'+a.value)).join('')}</div>
   <label>مدة الزيارة</label><div class="chips">${[[60,'ساعة'],[120,'ساعتان'],[240,'نصف يوم']].map(([v,l])=>chip(l,P.duration===v,'dur:'+v)).join('')}</div>
   <label>تفضيلات</label><div class="chips">${chip('ظل أكثر',P.prefs.shade,'pref:shade')}${chip('هدوء أكثر',P.prefs.quiet,'pref:quiet')}${chip('قريب من دورة مياه',P.prefs.wc,'pref:wc')}${chip('معي مرافق',P.prefs.companion,'pref:companion')}</div></div>
-  <div class="card"><h2>تحليل الوحدات السلوكية</h2><p class="muted">أثناء المشي بالـGPS تُحدَّث السرعة ومدة البقاء من حركتك الفعلية. التوقفات والرجوع عن المسار ما زالت قيمًا تجريبية. القواعد ثابتة ومعلنة، وليست ذكاءً اصطناعيًا مدرَّبًا.</p>
+  <div class="card"><h2>تحليل الوحدات السلوكية</h2><p class="muted">أثناء المشي بالـGPS تُحدَّث السرعة ومدة البقاء من حركتك الفعلية. التوقفات والرجوع عن المسار ما زالت قيمًا تجريبية.</p>
   ${kid?'<p>بنلاحظ بسرعة مشيك وبتوقف قد إيه، وبنختار لك مغامرة تناسبك.</p>':unitsHtml(analyzeSignals(P.signals,P.age))}
+  ${kid?'':`<p class="muted">${esc(modelLine())}</p>`}
   <div class="chips"><button type="button" data-act="regen">إعادة توليد الإشارات (تجريبي)</button></div>
   <p><b>ملف الزائر:</b> ${esc(learned.length?learned.join('، '):'بدون احتياجات محددة')}؛ ${AGE_LABEL[P.age]}؛ ${BG_LABEL[P.bg]}</p></div>
   <div class="card"><h2>${kid?'مغامرتك المقترحة 🗺️':'المسار المقترح'}</h2>
@@ -190,6 +227,7 @@ function viewCommittee(){
     ${r.best?routeHtml(r.best,cx,false)+`<h3>الأسباب</h3><ul>${reasonsFor(r.best,cx).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}</div>`}
   return `<h1>شاشة اللجنة</h1><div class="card"><h2>أربعة سيناريوهات اصطناعية</h2><div class="chips">${Object.keys(SCENARIOS).map(k=>chip('السيناريو '+SCENARIOS[k].title,scKey===k,'sc:'+k)).join('')}</div>${body}
   <h3>مقارنة بين الفئات</h3>${Object.keys(SCENARIOS).map(k=>{const cx=scenarioContext(SCENARIOS[k]),r=compute(cx).best;return `<div class="row"><b>${SCENARIOS[k].title}</b><span class="muted">${r?esc(r.name)+'، نحو '+r.min+' دقيقة (تقديري)، '+restShort(r.rest):'لا يوجد مسار'}</span></div>`}).join('')}</div>
+  ${modelCard()}
   <div class="card"><h2>ما الحقيقي وما التجريبي</h2><ul>
   <li>حقيقي: تطبيق يُثبَّت على الهاتف، تتبع GPS حقيقي، تشغيل الشرح عند الوصول لنقطة داخل نطاقها، أقرب الخدمات بالمسافة الفعلية، قراءة صوتية بصوت الجهاز، حفظ الملف على الجهاز، وتحرير المحطات والإحداثيات.</li>
   <li>من مصدر موثق: أسماء المحطات وتوزيعها وأماكن دورات المياه والانتظار والإسعافات الأولية، من مخطط الموقع العام (كتاب عوض 2014، ص100-101)، والمعلومات التاريخية الموثقة بأرقام الصفحات في كل محطة.</li>
@@ -197,7 +235,7 @@ function viewCommittee(){
   <li>مؤقت: إحداثيات GPS مستنتجة حسابيًا من المخطط التخطيطي (غير المضبوط بمقياس) بخطأ قد يتجاوز 100 متر، وتُستبدل بإحداثيات مرصودة من تبويب «تحرير».</li>
   <li>تنبيه: مخطط 2014 قد يسبق أعمال التطوير التي بدأت نحو 2020 (تقرير إنسان ومدينة 2024)، فيُتحقق منه ميدانيًا.</li>
   <li>مكتوب مسبقًا: نصوص المساعد، وليست ذكاءً اصطناعيًا مولِّدًا.</li>
-  <li>القرار قواعد ثابتة معلنة، قابلة للمراجعة، وليس نموذجًا مدرَّبًا على بيانات.</li></ul></div>
+  <li>القرار يمر على طبقة موديل. النسخة النشطة الآن v0 = القواعد المكتوبة المعلنة. الشجرة المدرَّبة تُحمَّل من ملف بعد التدريب، ولم تُدرَّب بعد.</li></ul></div>
   <div class="card"><h2>المصادر المستخدمة</h2><ul>
   <li>محمد عوض، «المنتزه: القصور والحدائق الملكية»، مكتبة الإسكندرية، 2014: مخطط الموقع العام (ص100-101)، خريطة تاريخية (ص38-39)، وفصول القصور والمعالم.</li>
   <li>تقرير «الحدائق العامة بمدينة الإسكندرية» (إنسان ومدينة، 2024): أعمال التطوير منذ نحو 2020 وارتفاع سعر التذكرة.</li>

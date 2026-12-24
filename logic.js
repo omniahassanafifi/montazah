@@ -1,3 +1,5 @@
+import { classify } from "./model.js";
+
 const NEEDS = [
   { id: "mobility", label: "حركة محدودة أو كرسي متحرك" },
   { id: "vision", label: "إعاقة بصرية" },
@@ -57,7 +59,10 @@ const ROUTES = [
   { id: "C", name: "مسار (ج): المسار القصير", stops: ["gate_main", "windmill", "clock", "salamlek"] },
   { id: "D", name: "مسار (د): الجولة الكاملة", stops: ["gate_main", "windmill", "water_tank", "royal_guest", "clock", "salamlek", "greenhouse", "palestine", "haramlek", "sadat", "lighthouse", "tea"] },
   { id: "E", name: "مسار (هـ): من باب المعمورة", stops: ["gate_maamoura", "greenhouse", "salamlek", "clock", "haramlek", "tea"] },
-  { id: "F", name: "مسار (و): من باب المحطة", stops: ["gate_station", "water_tank", "royal_guest", "clock", "haramlek"] }
+  { id: "F", name: "مسار (و): من باب المحطة", stops: ["gate_station", "water_tank", "royal_guest", "clock", "haramlek"] },
+  /* مسار بدون سلالم خالص: كل محطاته ممرات ممهدة وبدون سلالم، للزوار الذين
+     لا يستطيعون استخدام السلالم (كرسي متحرك أو غير ذلك). */
+  { id: "G", name: "مسار (ز): مسار بدون سلالم", stops: ["gate_main", "water_tank", "royal_guest", "clock", "greenhouse"] }
 ];
 let ROUTE_AGG = [];
 function rebuild() {
@@ -102,10 +107,23 @@ const BGS = [
   { value: "family", label: "عائلة مع أطفال" }
 ];
 const BG_LABEL = { eng: "طالب أو مهندس (عمارة وهندسة)", heritage: "مهتم بالتراث", general: "زائر عام", family: "عائلة مع أطفال" };
+/* القرار يمر على طبقة الموديل (model.js): القواعد v0 أو شجرة مدرَّبة.
+   القواعد ما زالت هنا كمرجع معلن، والموديل هو اللي ينفّذها. */
 function buildCtx(base) {
-  const set = new Set(base.needs);
-  if (base.signals.speed === "بطيئة" || base.signals.stops >= 3 || base.age === "senior") set.add("fatigue");
-  return { needs: set, duration: base.duration, prefs: base.prefs, overrides: base.overrides, age: base.age, bg: base.bg, signals: base.signals, clearer: base.signals.backtracks >= 2, detailed: base.signals.dwell === "طويلة" };
+  const cls = classify(base);
+  return {
+    needs: new Set(cls.needs),
+    duration: base.duration,
+    prefs: base.prefs,
+    overrides: base.overrides,
+    age: base.age,
+    bg: base.bg,
+    signals: base.signals,
+    clearer: cls.clearer,
+    detailed: cls.detailed,
+    model: cls.model,
+    modelAdded: cls.added
+  };
 }
 function analyzeSignals(sig, age) {
   const u = [];
