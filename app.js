@@ -1,5 +1,6 @@
 import * as L from './logic.js';
 import { modelStatus, classify, classifyRules } from './model.js';
+import { stationArt, serviceIcon, tabIcon, heroBand, compass, uiIcon, PAL } from './art.js';
 const {STOPS,SERVICES,ROUTES,KIND_LABEL,NEEDS,NEED_LABEL,EMOJI,AGES,BGS,AGE_LABEL,BG_LABEL,buildCtx,analyzeSignals,assistLines,reasonsFor,compute,tagsFor,minText,restShort,ARABIC_NUMBERS,SCENARIOS,scenarioContext,NOOV,rebuild}=L;
 
 /* ---------- storage (works in an installed app / normal browser) ---------- */
@@ -23,7 +24,7 @@ let edits=store.get('montazah.edits.v2',{stops:{},services:null});
 function applyEdits(){
   Object.keys(STOPS).forEach(k=>{
     const d=DEF_STOPS[k],e=edits.stops[k]||{};
-    Object.assign(STOPS[k],d);
+    Object.assign(STOPS[k],d);STOPS[k].key=k;
     const ll=planToLL(d.planPos);
     STOPS[k].lat=e.lat??ll.lat;STOPS[k].lng=e.lng??ll.lng;STOPS[k].radius=e.radius??60;STOPS[k].surveyed=!!e.surveyed;
     FIELDS.forEach(f=>{if(e[f]!=null)STOPS[k][f]=e[f]});
@@ -112,213 +113,440 @@ function captureHere(cb){
 }
 
 /* ---------- views ---------- */
-const PLAN_VIEW={x:1120,y:40,w:1760,h:1500};
-function mapSvg(route,here){
-  const pts=route.list;
-  const inRoute=new Set(pts.map(p=>p.name));
-  const others=Object.values(STOPS).filter(s=>!inRoute.has(s.name));
-  const sw=PLAN_VIEW.w/60;
-  return `<svg class="map" viewBox="${PLAN_VIEW.x} ${PLAN_VIEW.y} ${PLAN_VIEW.w} ${PLAN_VIEW.h}" role="img" aria-label="خريطة تخطيطية للمسار مبنية على مخطط الموقع العام 2014">
-  <rect x="${PLAN_VIEW.x}" y="${PLAN_VIEW.y}" width="${PLAN_VIEW.w}" height="${PLAN_VIEW.h}" fill="#eef4f0"/>
-  ${others.map(s=>{const [x,y]=s.planPos;return `<g><circle cx="${x}" cy="${y}" r="${sw*0.4}" fill="#c6cfc9"/><text x="${x}" y="${y+sw*0.75}" text-anchor="middle" font-size="${sw*0.5}" fill="#7d8a83">${esc(s.name)}</text></g>`}).join('')}
-  <polyline points="${pts.map(p=>p.planPos.join(',')).join(' ')}" fill="none" stroke="#7aa89a" stroke-width="${sw*0.35}" stroke-linejoin="round" stroke-dasharray="${sw*0.9} ${sw*0.5}"/>
-  ${SERVICES.map(s=>{const [x,y]=s.planPos;return `<g><circle cx="${x}" cy="${y}" r="${sw*0.42}" fill="${s.kind==='wc'?'#b7a44a':s.kind==='aid'?'#4a7ab7':'#8d83b8'}"/><text x="${x}" y="${y+sw*0.16}" text-anchor="middle" font-size="${sw*0.5}" fill="#fff">${s.kind==='wc'?'WC':s.kind==='aid'?'+':'P'}</text></g>`}).join('')}
-  ${pts.map((p,i)=>{const [x,y]=p.planPos;const done=live.arrived.includes(p.name);return `<g><circle cx="${x}" cy="${y}" r="${sw*0.75}" fill="${done?'#3d7a6a':'#fff'}" stroke="#3d7a6a" stroke-width="${sw*0.14}"/><text x="${x}" y="${y+sw*0.26}" text-anchor="middle" font-size="${sw*0.62}" fill="${done?'#fff':'#3d7a6a'}">${i+1}</text></g>`}).join('')}
-  ${here?(()=>{const [x,y]=llToPlan(here);return `<circle cx="${x}" cy="${y}" r="${sw*0.5}" fill="#e0662a" stroke="#fff" stroke-width="${sw*0.12}"/>`})():''}</svg>
-  <p class="muted">خريطة تخطيطية مواضعها من مخطط الموقع العام (كتاب عوض 2014، ص100-101) وليست بمقياس رسمي. الدوائر المرقمة محطات المسار، وWC دورات مياه، و+ إسعافات أولية، وP انتظار سيارات، والنقطة البرتقالية موقعك التقريبي.</p>`;
-}
-function assistHtml(st,c,next){return `<ul>${assistLines(st,c,next).map(a=>`<li><b>${esc(a.label)}:</b> ${esc(a.text)}</li>`).join('')}</ul>`}
-function routeHtml(r,c,showAssist){
-  const kid=c.age==='child';
-  return `<p class="muted">المدة نحو ${r.min} دقيقة (تقديري) من ${c.duration} متاحة • المسافة نحو ${r.dist} متر (تقديري) • ${restShort(r.rest)}</p>
-  ${r.list.map((st,i)=>`<div class="row"><b>${ARABIC_NUMBERS[i]} ${esc(st.name)}</b><span class="muted">${esc(st.note)}، ${minText(st.min)}${tagsFor(st,c)?'، '+esc(tagsFor(st,c)):''}</span>
-   <span class="src">المصدر: ${esc(st.src)}</span>
-   ${showAssist?`<div class="chips"><button type="button" aria-pressed="${openStop===st.name}" data-act="open:${esc(st.name)}">${kid?'🔍 اكتشف':c.needs.has('vision')?'صف لي المشهد':'ماذا أعرف عن المحطة؟'}</button><button type="button" data-act="speak:${esc(st.name)}">🔊 اسمع</button></div>${openStop===st.name?assistHtml(st,c,r.list[i+1]):''}`:''}</div>`).join('')}`;
-}
-function unitsHtml(units){return units.map(u=>`<div class="row"><b>${esc(u.unit)}: ${esc(u.reading)}</b><span class="muted">الاستنتاج: ${esc(u.inference)}. الأثر: ${esc(u.effect)}.</span></div>`).join('')}
 
-/* ---------- model layer (v0 rules / trained tree) ---------- */
-function modelLine(){
-  const s=modelStatus();
-  if(s.active.kind==='tree'){
-    const m=s.active.meta||{};
-    const bits=['الموديل النشط: مدرَّب — شجرة قرار، نسخة '+s.active.version];
-    if(m.nCases)bits.push(m.nCases+' حالة');
-    if(m.accuracy!=null)bits.push('دقة '+Math.round(m.accuracy*100)+'%');
-    if(m.trainedAt)bits.push('تدريب '+m.trainedAt);
-    return bits.join('، ')+'.';
+const SRC_NOTE = 'أسماء المحطات وتوزيعها من مخطط الموقع العام في كتاب «المنتزه: القصور والحدائق الملكية» (محمد عوض، مكتبة الإسكندرية، 2014، ص100-101)، والمخطط تخطيطي وليس بمقياس رسم. كل خصائص الإتاحة (تمهيد، سلالم، ظل، هدوء، مؤثرات حسية، أحزمة لمسية) افتراضية لحين الرصد الميداني، وإحداثيات GPS مستنتجة من المخطط ودقتها قد تتجاوز ١٠٠ متر.';
+const SRC_NOTE_SHORT = 'المسار مبني على مخطط 2014 التخطيطي، وخصائص الإتاحة افتراضية لحين الرصد الميداني.';
+
+const ARTW = (key, cls) => `<div class="artwrap${cls ? ' ' + cls : ''}">${stationArt(key)}</div>`;
+const tagHtml = (t) => `<span class="tag${/افتراضي/.test(t) ? ' hyp' : ''}">${esc(t)}</span>`;
+
+function mapSvg(route, here, opts) {
+  opts = opts || {};
+  const pts = route.list;
+  const inRoute = new Set(pts.map((p) => p.name));
+  const others = Object.values(STOPS).filter((s) => !inRoute.has(s.name));
+  const xs = pts.map((p) => p.planPos[0]);
+  const ys = pts.map((p) => p.planPos[1]);
+  const pad = opts.compact ? 150 : 190;
+  let x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad;
+  let y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
+  const minW = opts.compact ? 760 : 1080, minH = opts.compact ? 460 : 640;
+  let w = Math.max(x1 - x0, minW), h = Math.max(y1 - y0, minH);
+  const vb = { x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - h / 2, w, h };
+  const u = w / 38;
+  const visited = new Set(live.arrived);
+  const shown = opts.compact ? pts : pts;
+  return `<div class="mapwrap${opts.compact ? ' sm' : ''}"><svg class="map" viewBox="${vb.x.toFixed(0)} ${vb.y.toFixed(0)} ${vb.w.toFixed(0)} ${vb.h.toFixed(0)}" role="img" aria-label="خريطة تخطيطية للمسار من مخطط الموقع العام 2014">
+  <defs><pattern id="dots" width="${u * 1.6}" height="${u * 1.6}" patternUnits="userSpaceOnUse"><circle cx="${u * 0.3}" cy="${u * 0.3}" r="${u * 0.1}" fill="#e2d3b4"/></pattern></defs>
+  <rect x="${vb.x}" y="${vb.y}" width="${vb.w}" height="${vb.h}" fill="#f9f1de"/>
+  <rect x="${vb.x}" y="${vb.y}" width="${vb.w}" height="${vb.h}" fill="url(#dots)" opacity=".6"/>
+  ${others.map((s) => { const [x, y] = s.planPos; return `<circle cx="${x}" cy="${y}" r="${u * 0.4}" fill="#d8c9ab" stroke="#b9a884" stroke-width="${u * 0.1}"/>`; }).join('')}
+  <polyline points="${pts.map((p) => p.planPos.join(',')).join(' ')}" fill="none" stroke="${PAL.gold}" stroke-width="${u * 0.42}" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="${u * 0.9} ${u * 0.6}"/>
+  ${SERVICES.filter((s) => s.planPos[0] > vb.x + u * 0.8 && s.planPos[0] < vb.x + vb.w - u * 0.8 && s.planPos[1] > vb.y + u * 0.8 && s.planPos[1] < vb.y + vb.h - u * 0.8).map((s) => { const [x, y] = s.planPos; const col = s.kind === 'wc' ? PAL.green2 : s.kind === 'aid' ? PAL.terra : PAL.gold; return `<g><rect x="${x - u * 0.62}" y="${y - u * 0.62}" width="${u * 1.24}" height="${u * 1.24}" rx="${u * 0.34}" fill="${col}"/><text x="${x}" y="${y + u * 0.32}" text-anchor="middle" font-size="${u * 0.72}" fill="#fff" font-weight="700">${s.kind === 'wc' ? 'WC' : s.kind === 'aid' ? '+' : 'P'}</text></g>`; }).join('')}
+  ${shown.map((p, i) => {
+    const [x, y] = p.planPos;
+    const done = visited.has(p.name);
+    return `<g class="mk" data-act="open:${esc(p.name)}" role="button" tabindex="0" aria-label="محطة ${esc(p.name)}">
+      <circle cx="${x}" cy="${y}" r="${u * 1.15}" fill="#fff" opacity=".9"/>
+      <circle class="mkc" cx="${x}" cy="${y}" r="${u}" fill="${done ? PAL.green : '#fff'}" stroke="${PAL.green}" stroke-width="${u * 0.2}"/>
+      <text x="${x}" y="${y + u * 0.38}" text-anchor="middle" font-size="${u * 1.05}" font-weight="700" fill="${done ? '#fff' : PAL.green}">${i + 1}</text>
+    </g>`;
+  }).join('')}
+  ${here ? (() => { const [x, y] = llToPlan(here); return `<g><circle class="pulse" cx="${x}" cy="${y}" r="${u * 1.9}" fill="${PAL.terra}"/><circle cx="${x}" cy="${y}" r="${u * 0.7}" fill="${PAL.terra}" stroke="#fff" stroke-width="${u * 0.22}"/></g>`; })() : ''}
+  <g transform="translate(${vb.x + vb.w - u * 3.4} ${vb.y + u * 3.6}) scale(${u / 26})">${compass()}</g>
+  </svg></div>`;
+}
+
+const MAP_LEGEND = `<div class="maplegend"><span><i style="background:#fff;border:2px solid ${PAL.green}"></i>ترتيب المحطات</span><span><i style="background:${PAL.green}"></i>محطة على المسار</span><span><i style="background:${PAL.green2}"></i>دورة مياه</span><span><i style="background:${PAL.terra}"></i>إسعافات أولية</span><span><i style="background:${PAL.gold}"></i>انتظار سيارات</span><span><i style="background:${PAL.terra};opacity:.6"></i>موقعك</span></div>`;
+
+function ring(pct) {
+  const r = 33, C = 2 * Math.PI * r;
+  return `<svg class="ring" viewBox="0 0 84 84" aria-hidden="true"><circle class="bg" cx="42" cy="42" r="${r}"/><circle class="fg" cx="42" cy="42" r="${r}" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - pct / 100)).toFixed(1)}"/><text x="42" y="48" text-anchor="middle" font-size="17">${pct}%</text></svg>`;
+}
+
+function timeWarn(r, c) {
+  if (!r || r.min <= c.duration) return '';
+  return `<div class="banner warn"><b>المسار أطول من وقتك</b>المسار المقترح نحو ${r.min} دقيقة، والوقت المتاح ${c.duration} دقيقة. تقدر تمشي جزء منه، أو تختار «مسار أقصر» من «قرارك الأخير».</div>`;
+}
+
+function assistHtml(st, c, next, max) {
+  const all = assistLines(st, c, next);
+  const shown = max ? all.slice(0, max) : all;
+  const rest = max ? all.slice(max) : [];
+  const li = (a) => `<li><b>${esc(a.label)}:</b> ${esc(a.text)}</li>`;
+  return `<ul>${shown.map(li).join('')}</ul>` +
+    (rest.length ? `<details><summary>المزيد (${rest.length})</summary><ul>${rest.map(li).join('')}</ul></details>` : '');
+}
+
+function stationCard(st, i, c, next, showAssist) {
+  const tags = tagsFor(st, c).split('، ').filter(Boolean);
+  const open = openStop === st.name;
+  return `<article class="stn">
+    ${ARTW(st.key)}
+    <div class="stnbody">
+      <h3><span class="num">${i + 1}</span>${esc(st.name)}</h3>
+      <div class="meta">${esc(st.note)} • ${minText(st.min)}</div>
+      ${tags.length ? `<div class="tags">${tags.map(tagHtml).join('')}</div>` : ''}
+      <span class="src">المصدر: ${esc(st.src)}</span>
+      ${showAssist ? `<div class="chips"><button class="sm" type="button" aria-pressed="${open}" data-act="open:${esc(st.name)}">${c.age === 'child' ? uiIcon('search') + 'اكتشف' : c.needs.has('vision') ? 'صف لي المشهد' : 'ماذا أعرف عن المحطة؟'}</button><button class="sm" type="button" data-act="speak:${esc(st.name)}">${uiIcon('speaker')}اسمع</button></div>` : ''}
+      ${open ? assistHtml(st, c, next) : ''}
+    </div>
+  </article>`;
+}
+
+function stationSheet() {
+  if (!openStop) return '';
+  const st = Object.values(STOPS).find((s) => s.name === openStop);
+  if (!st) return '';
+  const c = ctx(), best = compute(c).best;
+  const i = best ? best.list.indexOf(st) : -1;
+  return `<section class="card arrive"><h2>${esc(st.name)}</h2>
+    ${ARTW(st.key)}
+    <p class="muted">${esc(st.note)}</p>
+    ${assistHtml(st, c, i >= 0 ? best.list[i + 1] : undefined)}
+    <div class="chips"><button type="button" data-act="speak:${esc(st.name)}">${uiIcon('speaker')}اسمع</button><button type="button" data-act="open:${esc(st.name)}">إغلاق</button></div>
+  </section>`;
+}
+
+function unitsHtml(units) {
+  return units.map((u) => `<div class="row"><b>${esc(u.unit)}: ${esc(u.reading)}</b><span class="muted">${esc(u.inference)}. ${esc(u.effect)}</span></div>`).join('');
+}
+
+function modelLine() {
+  const s = modelStatus();
+  if (s.active.kind === 'tree') {
+    const m = s.active.meta || {};
+    const bits = ['الموديل النشط: مدرَّب — شجرة قرار، نسخة ' + s.active.version];
+    if (m.nCases) bits.push(m.nCases + ' حالة');
+    if (m.accuracy != null) bits.push('دقة ' + Math.round(m.accuracy * 100) + '%');
+    if (m.trainedAt) bits.push('تدريب ' + m.trainedAt);
+    return bits.join('، ') + '.';
   }
   return 'الموديل النشط: v0 — القواعد المكتوبة. لسه مفيش موديل مدرَّب على بيانات حقيقية.';
 }
-function needNames(list){return list&&list.length?list.map(n=>NEED_LABEL[n]).join('، '):'لا شيء';}
-function modelCard(){
-  const s=modelStatus();
-  const rows=Object.keys(SCENARIOS).map(k=>{
-    const sc=SCENARIOS[k];
-    const base={needs:sc.needs,duration:sc.duration,age:sc.age,bg:sc.bg,prefs:sc.prefs,signals:sc.signals,feedback:'none'};
-    const r=classifyRules(base),a=classify(base);
-    return `<div class="row"><b>${esc(sc.title)}</b><span class="muted">القواعد: ${esc(needNames(r.added))} — الموديل النشط: ${esc(needNames(a.added))}</span></div>`;
+function needNames(list) { return list && list.length ? list.map((n) => NEED_LABEL[n]).join('، ') : 'لا شيء'; }
+
+/* ---------- الزيارة ---------- */
+function viewVisit() {
+  const c = ctx(), res = compute(c), kid = P.age === 'child';
+  const best = res.best;
+  const extraNeeds = (c.modelAdded || []).filter((n) => !P.needs.includes(n));
+  const learned = [...P.needs.map((n) => NEED_LABEL[n]), ...extraNeeds.map((n) => NEED_LABEL[n] + ' (من السلوك أو العمر)')];
+  return `<header class="hero">
+    <span class="kicker">حديقة المنتزه • نموذج تجريبي</span>
+    <h1>${kid ? 'مغامرة في حديقة المنتزه' : 'الإتاحة الشاملة في حديقة المنتزه'}</h1>
+    <p class="sub">${kid ? 'اختار اللي يناسبك، وإحنا نجهّز لك طريقك.' : 'مسار يناسب احتياجك، وشرح عند كل محطة.'}</p>
+    <div class="hstats">
+      <div class="hstat"><b>${Object.keys(STOPS).length}</b>محطة</div>
+      <div class="hstat"><b>${ROUTES.length}</b>مسار</div>
+      <div class="hstat"><b>${best ? best.min : '—'}</b>دقيقة (تقديري)</div>
+    </div>
+    ${heroBand()}
+  </header>
+
+  <div class="note">${surveyedCount() === 0 ? SRC_NOTE : `${surveyedCount()} من ${Object.keys(STOPS).length} محطات لها إحداثيات مرصودة ميدانيًا. ${SRC_NOTE_SHORT}`}</div>
+
+  <section class="card">
+    <h2>${kid ? 'احكيلنا عنك' : 'من أنت وماذا تحتاج؟'}</h2>
+    <p class="muted">لا يُطلب اسم ولا تشخيص. ملفك يُحفظ على جهازك فقط.</p>
+    <label>الاحتياجات</label>
+    <div class="chips">${NEEDS.map((n) => chip(n.label, P.needs.includes(n.id), 'need:' + n.id)).join('')}</div>
+    <label>الفئة العمرية</label>
+    <div class="chips">${AGES.map((a) => chip(a.label, P.age === a.value, 'age:' + a.value)).join('')}</div>
+    <label>الخلفية</label>
+    <div class="chips">${BGS.map((a) => chip(a.label, P.bg === a.value, 'bg:' + a.value)).join('')}</div>
+    <label>مدة الزيارة</label>
+    <div class="chips">${[[60, 'ساعة'], [120, 'ساعتان'], [240, 'نصف يوم']].map(([v, l]) => chip(l, P.duration === v, 'dur:' + v)).join('')}</div>
+    <label>تفضيلات</label>
+    <div class="chips">${chip('ظل أكثر', P.prefs.shade, 'pref:shade')}${chip('هدوء أكثر', P.prefs.quiet, 'pref:quiet')}${chip('قريب من دورة مياه', P.prefs.wc, 'pref:wc')}${chip('معي مرافق', P.prefs.companion, 'pref:companion')}</div>
+  </section>
+
+  <details class="card">
+    <summary>تحليل الوحدات السلوكية</summary>
+    <p class="muted">أثناء المشي بالـGPS تُحدَّث السرعة ومدة البقاء من حركتك الفعلية. التوقفات والرجوع عن المسار ما زالت قيمًا تجريبية.</p>
+    ${kid ? '<p>بنلاحظ بسرعة مشيك وبتوقف قد إيه، وبنختار لك مغامرة تناسبك.</p>' : unitsHtml(analyzeSignals(P.signals, P.age))}
+    <p><span class="badge model">${esc(modelLine())}</span></p>
+    <div class="chips"><button class="sm" type="button" data-act="regen">إعادة توليد الإشارات (تجريبي)</button></div>
+    <p><b>ملف الزائر:</b> ${esc(learned.length ? learned.join('، ') : 'بدون احتياجات محددة')}؛ ${AGE_LABEL[P.age]}؛ ${BG_LABEL[P.bg]}</p>
+  </details>
+
+  <section class="card">
+    <h2>${kid ? 'مغامرتك المقترحة' : 'المسار المقترح'}</h2>
+    ${best ? `
+      <h3>${esc(best.name)}</h3>
+      ${timeWarn(best, c)}
+      ${best.fallback ? '<p class="muted">مسار احتياطي: التطبيق بيستخدمه لما مفيش مسار تاني يناسب الزائر.</p>' : ''}
+      <div class="stats">
+        <div class="stat"><b>${best.min}</b><span>دقيقة (تقديري)</span></div>
+        <div class="stat"><b>${best.dist}</b><span>متر (تقديري)</span></div>
+        <div class="stat"><b>${best.rest}</b><span>${best.rest === 1 ? 'نقطة راحة' : 'نقاط راحة'}</span></div>
+      </div>
+      ${mapSvg(best, null)}
+      ${MAP_LEGEND}
+      <div class="chips"><button class="primary" type="button" data-act="goLive">${uiIcon('play')}ابدأ الجولة بالـGPS</button></div>
+      <details><summary>لماذا هذا المسار؟</summary><ul>${reasonsFor(best, c).map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>
+      <h3>المحطات</h3>
+      <p class="src">الرسومات توضيحية وليست صورًا للمحطات.</p>
+      ${best.list.map((st, i) => stationCard(st, i, c, best.list[i + 1], true)).join('')}
+      ${res.excluded.length ? `<details><summary>مسارات استبعدناها (${res.excluded.length})</summary><ul>${res.excluded.map((x) => `<li>${esc(x.route.name)}: ${esc(x.why)} (افتراضي)</li>`).join('')}</ul></details>` : ''}
+    ` : '<p>لا يوجد مسار مطابق بالكامل. جرّب تقليل الاحتياجات أو زيادة الوقت المتاح.</p>'}
+  </section>
+
+  ${stationSheet()}
+
+  <section class="card">
+    <h2>${kid ? 'عجبتك الرحلة؟' : 'بعد الجولة: استبيان قصير'}</h2>
+    <p class="muted">إجابتك تُحدّث ملفك على الجهاز وتغيّر توصية الزيارة القادمة.</p>
+    <div class="chips">${chip(kid ? uiIcon('smile') + 'حلوة' : 'كانت مناسبة', P.feedback === 'good', 'fb:good')}${chip(kid ? uiIcon('tired') + 'تعبت' : 'كانت متعبة', P.feedback === 'tiring', 'fb:tiring')}${chip(kid ? uiIcon('noisy') + 'دوشة' : 'كانت مزعجة أو مزدحمة', P.feedback === 'noisy', 'fb:noisy')}${chip('مسح الإجابة', false, 'fb:none')}</div>
+    ${P.feedback !== 'none' && best ? `<p>المسار الموصى به للزيارة القادمة: <b>${esc(best.name)}</b></p>` : ''}
+  </section>
+
+  <section class="card">
+    <h2>قرارك الأخير</h2>
+    <div class="chips">${[['shorter', 'مسار أقصر'], ['shade', 'ظل أكثر'], ['quiet', 'هدوء أكثر'], ['rest', 'نقاط راحة أكثر']].map(([k, l]) => chip(l, P.overrides[k], 'ov:' + k)).join('')}</div>
+    <p class="muted">الإشارات تقترح فقط، والقرار الأخير لك.</p>
+  </section>`;
+}
+
+/* ---------- الجولة ---------- */
+function viewLive() {
+  const c = ctx(), best = compute(c).best;
+  if (!best) return '<div class="card">لا يوجد مسار مقترح. عدّل ملفك أولًا من تبويب الزيارة.</div>';
+  const pos = live.sim && live.simStep >= 0 ? best.list[live.simStep] : live.pos;
+  const near = pos ? nearestServices(pos) : null;
+  const cur = live.current != null ? best.list[live.current] : null;
+  const visited = new Set(live.arrived);
+  const total = best.list.length;
+  const done = best.list.filter((s) => visited.has(s.name)).length;
+  const pct = Math.round((done / total) * 100);
+  const nextIdx = best.list.findIndex((s) => !visited.has(s.name));
+  const nxt = nextIdx >= 0 ? best.list[nextIdx] : null;
+  const target = cur || nxt || best.list[0];
+  const targetIdx = best.list.indexOf(target);
+  return `<header class="hero">
+    <span class="kicker">الجولة</span>
+    <h1>${esc(best.name)}</h1>
+    <p class="sub">${live.on ? 'التتبع شغال' : 'التتبع متوقف'} • ${best.min} دقيقة (تقديري)</p>
+    ${heroBand()}
+  </header>
+
+  <section class="card">
+    <div class="ringwrap">
+      ${ring(pct)}
+      <div>
+        <h2 style="margin:0">${cur ? 'وصلت إلى ' + esc(cur.name) : nxt ? 'المحطة الجاية' : 'خلصت المسار'}</h2>
+        <p class="muted" style="margin:2px 0 0">${done} من ${total} ${total >= 3 ? 'محطات' : total === 2 ? 'محطتين' : 'محطة'}${nxt && !cur ? ' • ' + esc(nxt.name) : ''}</p>
+      </div>
+    </div>
+    <div class="chips">
+      ${live.on ? `<button class="warn" type="button" data-act="stopLive">${uiIcon('stop')}إيقاف التتبع</button>` : `<button class="primary" type="button" data-act="startLive">${uiIcon('pin')}ابدأ التتبع</button>`}
+      <button type="button" data-act="toggleSpeak" aria-pressed="${speak}">${uiIcon('speaker')}قراءة صوتية</button>
+    </div>
+    <p class="muted">${esc(live.msg || 'اضغط ابدأ ووافق على إذن الموقع. يعمل التتبع والتطبيق مفتوح على الشاشة.')}</p>
+    ${surveyedCount() === 0 ? '<div class="note">تنبيه: إحداثيات المحطات مستنتجة من مخطط 2014 التخطيطي ولم تُرصد ميدانيًا، فلن يتطابق الوصول مع الحديقة الفعلية قبل ضبطها من تبويب «تحرير» أثناء الزيارة الميدانية.</div>' : `<div class="banner ok">${surveyedCount()} من ${Object.keys(STOPS).length} محطات مرصودة ميدانيًا.</div>`}
+  </section>
+
+  <section class="card ${cur ? 'arrive' : ''}">
+    <h2>${cur ? 'المحطة الحالية' : 'المحطة الجاية'}</h2>
+    ${ARTW(target.key)}
+    <h3 style="margin-top:10px">${esc(target.name)}</h3>
+    <p class="muted">${esc(target.note)} • ${minText(target.min)}</p>
+    ${assistHtml(target, c, best.list[targetIdx + 1], 4)}
+    <div class="chips">
+      <button type="button" data-act="speak:${esc(target.name)}">${uiIcon('speaker')}اسمع</button>
+      <a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${(best.list[targetIdx + 1] || target).lat},${(best.list[targetIdx + 1] || target).lng}&travelmode=walking">${uiIcon('compass')}الاتجاهات</a>
+      <button type="button" data-act="open:${esc(target.name)}">تفاصيل</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>موقعك على المسار</h2>
+    ${mapSvg(best, pos || null, { compact: true })}
+    ${MAP_LEGEND}
+  </section>
+
+  ${stationSheet()}
+
+  ${near ? `<section class="card"><h2>أقرب الخدمات</h2><div class="tiles">${Object.entries(near).map(([k, v]) => `<a class="tile" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${v.s.lat},${v.s.lng}&travelmode=walking">${serviceIcon(k)}<b>${KIND_LABEL[k]}</b><span>${v.d} متر (من المخطط)</span></a>`).join('')}</div><p class="src">المسافات محسوبة من إحداثيات المخطط، غير مرصودة ميدانيًا.</p></section>` : ''}
+
+  <section class="card">
+    <h2>اختبار بدون الذهاب للحديقة</h2>
+    <p class="muted">يحاكي الوصول لكل محطة ليظهر الشرح والخدمات.</p>
+    <div class="chips"><button type="button" data-act="simNext">${live.simStep < 0 ? uiIcon('play') + 'محاكاة: ابدأ المشي' : live.simStep + 1 >= best.list.length ? uiIcon('restart') + 'ابدأ من جديد' : uiIcon('walk') + 'محاكاة: وصلت للمحطة التالية'}</button></div>
+    ${live.arrived.length ? `<p><b>وصلت:</b> ${live.arrived.map(esc).join('، ')}</p><div class="chips"><button class="sm" type="button" data-act="resetLive">مسح السجل</button></div>` : ''}
+  </section>`;
+}
+
+/* ---------- اللجنة ---------- */
+function modelCard() {
+  const s = modelStatus();
+  const rows = Object.keys(SCENARIOS).map((k) => {
+    const sc = SCENARIOS[k];
+    const base = { needs: sc.needs, duration: sc.duration, age: sc.age, bg: sc.bg, prefs: sc.prefs, signals: sc.signals, feedback: 'none' };
+    const r = classifyRules(base), a = classify(base);
+    return `<tr><td>${esc(sc.title)}</td><td>${esc(needNames(r.added))}</td><td>${esc(needNames(a.added))}</td></tr>`;
   }).join('');
-  return `<div class="card"><h2>طبقة الموديل</h2>
-  <p>${esc(modelLine())}</p>
+  return `<section class="card"><h2>طبقة الموديل</h2>
+  <p><span class="badge model">${esc(modelLine())}</span></p>
   <p class="muted">الموديل ياخد إجابات الزائر. وياخد كمان اللي التطبيق رصده من سلوكه: السرعة، عدد التوقفات، الرجوع عن المسار، مدة البقاء عند المحطة. ويطلع منه احتياجات الزائر. بعد كده قواعد التوجيه تختار المسار.</p>
-  ${s.active.kind==='rules'?'<p class="muted">دلوقتي الموديل هو القواعد نفسها مكتوبة بالكود (v0). ثابتة ومعلنة، وتقدر اللجنة تراجعها سطر سطر.</p>':'<p class="muted">الموديل النشط شجرة قرار مدرَّبة على حالات حقيقية. والقواعد ما زالت موجودة، وهي خط الأساس اللي بنقارن بيه.</p>'}
+  ${s.active.kind === 'rules' ? '<p class="muted">دلوقتي الموديل هو القواعد نفسها مكتوبة بالكود (v0). ثابتة ومعلنة، وتقدر اللجنة تراجعها سطر سطر.</p>' : '<p class="muted">الموديل النشط شجرة قرار مدرَّبة على حالات حقيقية. والقواعد ما زالت موجودة، وهي خط الأساس اللي بنقارن بيه.</p>'}
   <p class="muted">بعد الزيارة الميدانية، شجرة قرار مدرَّبة تتحمّل من ملف <b>trained.js</b>. التطبيق يستخدمها بدل القواعد من غير تغيير أي كود. ولو الملف فاضي أو فيه خطأ، يرجع للقواعد لوحده.</p>
   <p class="muted">الشجرة بتتدرب على حالات معلَّمة: كل زائر وتصنيفه الصح اللي إنت أو الخبراء كتبتوه.</p>
   <p class="muted">قاعدة أمان: الموديل يضيف احتياجًا، ولا يشيل احتياجًا أعلنه الزائر بنفسه.</p>
-  <h3>نفس الحالات: القواعد مقابل الموديل النشط</h3>${rows}
-  ${s.active.kind==='rules'?'<p class="muted">الموديل النشط هو القواعد نفسها، فالسطرين متطابقين. بعد تحميل شجرة مدرَّبة هيختلفوا، والفرق هو اللي يُقاس.</p>':''}
-  <p class="src">مدخلات الموديل: ${esc(s.features.map(f=>f.label).join('، '))}</p></div>`;
+  <h3>نفس الحالات: القواعد مقابل الموديل النشط</h3>
+  <table class="tbl"><thead><tr><th>الحالة</th><th>القواعد</th><th>الموديل</th></tr></thead><tbody>${rows}</tbody></table>
+  ${s.active.kind === 'rules' ? '<p class="muted">الموديل النشط هو القواعد نفسها، فالسطرين متطابقين. بعد تحميل شجرة مدرَّبة هيختلفوا، والفرق هو اللي يُقاس.</p>' : ''}
+  <p class="src">مدخلات الموديل: ${esc(s.features.map((f) => f.label).join('، '))}</p></section>`;
 }
 
-const SRC_BANNER='أسماء المحطات وتوزيعها من مخطط الموقع العام في كتاب «المنتزه: القصور والحدائق الملكية» (محمد عوض، مكتبة الإسكندرية، 2014، ص100-101). المخطط تخطيطي وليس بمقياس، وقد يسبق أعمال التطوير التي بدأت نحو 2020. كل خصائص الإتاحة (تمهيد، سلالم، ظل، هدوء) افتراضية لحين الرصد الميداني.';
-
-function viewVisit(){
-  const c=ctx(),res=compute(c),kid=P.age==='child';
-  const extraNeeds=(c.modelAdded||[]).filter(n=>!P.needs.includes(n));
-  const learned=[...P.needs.map(n=>NEED_LABEL[n]),...extraNeeds.map(n=>NEED_LABEL[n]+' (من السلوك أو العمر)')];
-  return `<h1>${kid?'مغامرة حديقة المنتزه 🌿':'الإتاحة الشاملة في حديقة المنتزه'}</h1>
-  <div class="banner">${surveyedCount()===0?SRC_BANNER+' إحداثيات المحطات مستنتجة من المخطط ولم تُرصد ميدانيًا بعد، ودقتها قد تتجاوز 100 متر.':`${surveyedCount()} من ${Object.keys(STOPS).length} محطات لها إحداثيات مرصودة ميدانيًا.`}</div>
-  <div class="card"><h2>${kid?'احكيلنا عنك! 🌟':'من أنت وماذا تحتاج؟'}</h2><p class="muted">لا يُطلب اسم ولا تشخيص. ملفك يُحفظ على جهازك فقط.</p>
-  <div class="chips">${NEEDS.map(n=>chip((kid?EMOJI[n.id]+' ':'')+n.label,P.needs.includes(n.id),'need:'+n.id)).join('')}</div>
-  <label>الفئة العمرية</label><div class="chips">${AGES.map(a=>chip(a.label,P.age===a.value,'age:'+a.value)).join('')}</div>
-  <label>الخلفية</label><div class="chips">${BGS.map(a=>chip(a.label,P.bg===a.value,'bg:'+a.value)).join('')}</div>
-  <label>مدة الزيارة</label><div class="chips">${[[60,'ساعة'],[120,'ساعتان'],[240,'نصف يوم']].map(([v,l])=>chip(l,P.duration===v,'dur:'+v)).join('')}</div>
-  <label>تفضيلات</label><div class="chips">${chip('ظل أكثر',P.prefs.shade,'pref:shade')}${chip('هدوء أكثر',P.prefs.quiet,'pref:quiet')}${chip('قريب من دورة مياه',P.prefs.wc,'pref:wc')}${chip('معي مرافق',P.prefs.companion,'pref:companion')}</div></div>
-  <div class="card"><h2>تحليل الوحدات السلوكية</h2><p class="muted">أثناء المشي بالـGPS تُحدَّث السرعة ومدة البقاء من حركتك الفعلية. التوقفات والرجوع عن المسار ما زالت قيمًا تجريبية.</p>
-  ${kid?'<p>بنلاحظ بسرعة مشيك وبتوقف قد إيه، وبنختار لك مغامرة تناسبك.</p>':unitsHtml(analyzeSignals(P.signals,P.age))}
-  ${kid?'':`<p class="muted">${esc(modelLine())}</p>`}
-  <div class="chips"><button type="button" data-act="regen">إعادة توليد الإشارات (تجريبي)</button></div>
-  <p><b>ملف الزائر:</b> ${esc(learned.length?learned.join('، '):'بدون احتياجات محددة')}؛ ${AGE_LABEL[P.age]}؛ ${BG_LABEL[P.bg]}</p></div>
-  <div class="card"><h2>${kid?'مغامرتك المقترحة 🗺️':'المسار المقترح'}</h2>
-  ${res.best?`<h3>${esc(res.best.name)}</h3>${routeHtml(res.best,c,true)}<h3>لماذا هذا المسار؟</h3><ul>${reasonsFor(res.best,c).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
-  <div class="chips"><button class="primary" type="button" data-act="goLive">▶ ابدأ الجولة بالـGPS</button></div>`:'<p>لا يوجد مسار مطابق بالكامل. يعرض التطبيق أقرب بديل ويطلب تأكيدك.</p>'}
-  ${res.excluded.length?`<div class="banner"><b>بدائل استبعدناها</b><ul>${res.excluded.map(x=>`<li>${esc(x.route.name)}: ${esc(x.why)} (افتراضي)</li>`).join('')}</ul></div>`:''}</div>
-  <div class="card"><h2>${kid?'عجبتك الرحلة؟ 😊':'بعد الجولة: استبيان قصير'}</h2><p class="muted">إجابتك تُحدّث ملفك على الجهاز وتغيّر توصية الزيارة القادمة.</p>
-  <div class="chips">${chip(kid?'😀 حلوة':'كانت مناسبة',P.feedback==='good','fb:good')}${chip(kid?'😮‍💨 تعبت':'كانت متعبة',P.feedback==='tiring','fb:tiring')}${chip(kid?'🙉 دوشة':'كانت مزعجة أو مزدحمة',P.feedback==='noisy','fb:noisy')}${chip('مسح الإجابة',false,'fb:none')}</div>
-  ${P.feedback!=='none'&&res.best?`<p>المسار الموصى به للزيارة القادمة: <b>${esc(res.best.name)}</b></p>`:''}</div>
-  <div class="card"><h2>قرارك الأخير</h2><div class="chips">${[['shorter','مسار أقصر'],['shade','ظل أكثر'],['quiet','هدوء أكثر'],['rest','نقاط راحة أكثر']].map(([k,l])=>chip(l,P.overrides[k],'ov:'+k)).join('')}</div><p class="muted">الإشارات تقترح فقط، والقرار الأخير لك.</p></div>`;
-}
-
-function viewLive(){
-  const c=ctx(),best=compute(c).best;
-  if(!best)return '<div class="card">لا يوجد مسار مقترح. عدّل ملفك أولًا من تبويب الزيارة.</div>';
-  const pos=live.sim&&live.simStep>=0?best.list[live.simStep]:live.pos;
-  const near=pos?nearestServices(pos):null;
-  const cur=live.current!=null?best.list[live.current]:null;
-  return `<h1>الجولة بالموقع الحقيقي</h1>
-  <div class="banner ${surveyedCount()?'ok':''}">${surveyedCount()===0?'تنبيه: إحداثيات المحطات مستنتجة من مخطط 2014 التخطيطي (غير المضبوط بمقياس) ولم تُرصد ميدانيًا، فلن يتطابق الوصول مع الحديقة الفعلية قبل ضبطها من تبويب «تحرير» أثناء الزيارة الميدانية.':`${surveyedCount()} من ${Object.keys(STOPS).length} محطات مرصودة ميدانيًا.`}</div>
-  <div class="card"><div class="chips">${live.on?'<button class="warn" type="button" data-act="stopLive">■ إيقاف التتبع</button>':'<button class="primary" type="button" data-act="startLive">📍 ابدأ التتبع بالـGPS</button>'}
-  <button type="button" data-act="toggleSpeak" aria-pressed="${speak}">🔊 قراءة صوتية</button></div>
-  <p class="muted">${esc(live.msg||'اضغط ابدأ ووافق على إذن الموقع. يعمل التتبع والتطبيق مفتوح على الشاشة.')}</p>
-  ${mapSvg(best,live.pos&&!live.sim?live.pos:(live.sim&&pos?pos:null))}</div>
-  ${cur?`<div class="card arrive"><h2>📍 وصلت إلى ${esc(cur.name)}</h2>${assistHtml(cur,c,best.list[live.current+1])}<div class="chips"><button type="button" data-act="speak:${esc(cur.name)}">🔊 أعد القراءة</button><a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${(best.list[live.current+1]||cur).lat},${(best.list[live.current+1]||cur).lng}&travelmode=walking">🧭 افتح الاتجاهات في خرائط جوجل</a></div></div>`:''}
-  ${near?`<div class="card"><h2>أقرب الخدمات</h2>${Object.entries(near).map(([k,v])=>`<div class="row"><b>${KIND_LABEL[k]}</b><span class="muted">${esc(v.s.name)}، نحو ${v.d} متر (إحداثيات من المخطط، غير مرصودة)، نحو ${Math.max(1,Math.round(v.d/60))} دقيقة مشيًا</span> <a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${v.s.lat},${v.s.lng}&travelmode=walking">اتجاهات</a></div>`).join('')}</div>`:''}
-  <div class="card"><h2>اختبار بدون الذهاب للحديقة</h2><p class="muted">يحاكي الوصول لكل محطة ليظهر الشرح والخدمات.</p>
-  <div class="chips"><button type="button" data-act="simNext">${live.simStep<0?'▶ محاكاة: ابدأ المشي':live.simStep+1>=best.list.length?'↺ ابدأ من جديد':'🚶 محاكاة: وصلت للمحطة التالية'}</button></div></div>
-  ${live.arrived.length?`<div class="card"><h2>سجل الجولة</h2><p>المحطات التي وصلتها: ${live.arrived.map(esc).join('، ')}</p><div class="chips"><button type="button" data-act="resetLive">مسح السجل</button></div></div>`:''}`;
-}
-
-function viewCommittee(){
-  const sc=scKey?SCENARIOS[scKey]:null;let body='';
-  if(sc){const cx=scenarioContext(sc),r=compute(cx);
-    body=`<div class="row"><h3>السيناريو ${sc.title}</h3><p>${esc(sc.desc)}</p>
-    <p><b>المسار المقترح:</b> ${r.best?esc(r.best.name):'لا يوجد'}</p><h3>تحليل الوحدات السلوكية</h3>${unitsHtml(analyzeSignals(sc.signals,sc.age))}
-    ${r.best?routeHtml(r.best,cx,false)+`<h3>الأسباب</h3><ul>${reasonsFor(r.best,cx).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}</div>`}
-  return `<h1>شاشة اللجنة</h1><div class="card"><h2>أربعة سيناريوهات اصطناعية</h2><div class="chips">${Object.keys(SCENARIOS).map(k=>chip('السيناريو '+SCENARIOS[k].title,scKey===k,'sc:'+k)).join('')}</div>${body}
-  <h3>مقارنة بين الفئات</h3>${Object.keys(SCENARIOS).map(k=>{const cx=scenarioContext(SCENARIOS[k]),r=compute(cx).best;return `<div class="row"><b>${SCENARIOS[k].title}</b><span class="muted">${r?esc(r.name)+'، نحو '+r.min+' دقيقة (تقديري)، '+restShort(r.rest):'لا يوجد مسار'}</span></div>`}).join('')}</div>
+function viewCommittee() {
+  const sc = scKey ? SCENARIOS[scKey] : null;
+  let body = '';
+  if (sc) {
+    const cx = scenarioContext(sc), r = compute(cx);
+    body = `<section class="card"><h2>${esc(sc.title)}</h2><p class="muted">${esc(sc.desc)}</p>
+    <p><b>المسار المقترح:</b> ${r.best ? esc(r.best.name) : 'لا يوجد'}</p>
+    ${r.best ? timeWarn(r.best, cx) : ''}
+    ${r.best ? `<div class="stats"><div class="stat"><b>${r.best.min}</b><span>دقيقة (تقديري)</span></div><div class="stat"><b>${r.best.dist}</b><span>متر (تقديري)</span></div><div class="stat"><b>${r.best.rest}</b><span>${r.best.rest === 1 ? 'نقطة راحة' : 'نقاط راحة'}</span></div></div>` : ''}
+    ${r.best ? `<h3>لماذا هذا المسار؟</h3><ul>${reasonsFor(r.best, cx).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    <h3>تحليل الوحدات السلوكية</h3>${unitsHtml(analyzeSignals(sc.signals, sc.age))}
+    ${r.best ? `<h3>المحطات</h3>${r.best.list.map((st, i) => stationCard(st, i, cx, r.best.list[i + 1], false)).join('')}` : ''}
+    </section>`;
+  }
+  return `<header class="hero"><span class="kicker">شاشة اللجنة</span><h1>أربعة سيناريوهات اصطناعية</h1><p class="sub">نفس القواعد، أربعة زوار مختلفين.</p>${heroBand()}</header>
+  <section class="card"><div class="chips">${Object.keys(SCENARIOS).map((k) => chip('السيناريو ' + SCENARIOS[k].title, scKey === k, 'sc:' + k)).join('')}</div></section>
+  ${body}
+  <section class="card"><h2>مقارنة بين الفئات</h2>
+  <table class="tbl"><thead><tr><th>السيناريو</th><th>المسار</th><th>المدة</th></tr></thead><tbody>
+  ${Object.keys(SCENARIOS).map((k) => { const cx = scenarioContext(SCENARIOS[k]), r = compute(cx).best; return `<tr><td>${esc(SCENARIOS[k].title)}</td><td>${r ? esc(r.name) : 'لا يوجد مسار'}</td><td>${r ? r.min + ' دقيقة (تقديري)' : '—'}</td></tr>`; }).join('')}
+  </tbody></table></section>
   ${modelCard()}
-  <div class="card"><h2>ما الحقيقي وما التجريبي</h2><ul>
+  <section class="card"><h2>ما الحقيقي وما التجريبي</h2><ul>
   <li>حقيقي: تطبيق يُثبَّت على الهاتف، تتبع GPS حقيقي، تشغيل الشرح عند الوصول لنقطة داخل نطاقها، أقرب الخدمات بالمسافة الفعلية، قراءة صوتية بصوت الجهاز، حفظ الملف على الجهاز، وتحرير المحطات والإحداثيات.</li>
   <li>من مصدر موثق: أسماء المحطات وتوزيعها وأماكن دورات المياه والانتظار والإسعافات الأولية، من مخطط الموقع العام (كتاب عوض 2014، ص100-101)، والمعلومات التاريخية الموثقة بأرقام الصفحات في كل محطة.</li>
-  <li>افتراضي لحين الرصد الميداني: كل خصائص الإتاحة (تمهيد الممرات، السلالم، الظل، الهدوء، المؤثرات الحسية، الأحزمة اللمسية) وأوصاف المشاهد.</li>
+  <li>افتراضي لحين الرصد الميداني: كل خصائص الإتاحة (تمهيد الممرات، السلالم، الظل، الهدوء، المؤثرات الحسية، الأحزمة اللمسية) وأوصاف المشاهد، والرسومات توضيحية وليست صورًا للمباني.</li>
   <li>مؤقت: إحداثيات GPS مستنتجة حسابيًا من المخطط التخطيطي (غير المضبوط بمقياس) بخطأ قد يتجاوز 100 متر، وتُستبدل بإحداثيات مرصودة من تبويب «تحرير».</li>
   <li>تنبيه: مخطط 2014 قد يسبق أعمال التطوير التي بدأت نحو 2020 (تقرير إنسان ومدينة 2024)، فيُتحقق منه ميدانيًا.</li>
   <li>مكتوب مسبقًا: نصوص المساعد، وليست ذكاءً اصطناعيًا مولِّدًا.</li>
-  <li>القرار يمر على طبقة موديل. النسخة النشطة الآن v0 = القواعد المكتوبة المعلنة. الشجرة المدرَّبة تُحمَّل من ملف بعد التدريب، ولم تُدرَّب بعد.</li></ul></div>
-  <div class="card"><h2>المصادر المستخدمة</h2><ul>
+  <li>القرار يمر على طبقة موديل. النسخة النشطة الآن v0 = القواعد المكتوبة المعلنة. الشجرة المدرَّبة تُحمَّل من ملف بعد التدريب، ولم تُدرَّب بعد.</li></ul></section>
+  <section class="card"><h2>المصادر المستخدمة</h2><ul>
   <li>محمد عوض، «المنتزه: القصور والحدائق الملكية»، مكتبة الإسكندرية، 2014: مخطط الموقع العام (ص100-101)، خريطة تاريخية (ص38-39)، وفصول القصور والمعالم.</li>
   <li>تقرير «الحدائق العامة بمدينة الإسكندرية» (إنسان ومدينة، 2024): أعمال التطوير منذ نحو 2020 وارتفاع سعر التذكرة.</li>
   <li>دراسة «Alexandria's Cultural Landscapes» (عبد الرحمن): سياق تاريخي عام للحدائق التراثية.</li>
-  <li>لا توجد في المصادر أي بيانات عن إتاحة ذوي الإعاقة (منحدرات، دورات مياه ميسّرة، عرض الممرات)، ولهذا تبقى كل خصائص الإتاحة افتراضية حتى الرصد الميداني.</li></ul></div>`;
+  <li>لا توجد في المصادر أي بيانات عن إتاحة ذوي الإعاقة (منحدرات، دورات مياه ميسّرة، عرض الممرات)، ولهذا تبقى كل خصائص الإتاحة افتراضية حتى الرصد الميداني.</li></ul></section>`;
 }
 
-function viewEdit(){
-  const keys=Object.keys(STOPS);
-  return `<h1>تحرير المحطات والخدمات</h1><div class="banner">للرصد الميداني: قف في المحطة واضغط «استخدم موقعي الحالي». التعديلات تُحفظ على هذا الجهاز. استخدم «تصدير» لحفظ نسخة.</div>
-  ${keys.map(k=>{const s=STOPS[k];return `<details class="card"><summary><b>${esc(s.name)}</b> ${s.surveyed?'✅ مرصودة':'⚠️ مؤقتة (من مخطط 2014)'}</summary>
+/* ---------- تحرير ---------- */
+function viewEdit() {
+  const keys = Object.keys(STOPS);
+  return `<header class="hero"><span class="kicker">تحرير</span><h1>المحطات والخدمات</h1><p class="sub">للرصد الميداني: قف في المحطة واضغط «استخدم موقعي الحالي».</p>${heroBand()}</header>
+  <div class="note">التعديلات تُحفظ على هذا الجهاز. استخدم «تصدير» لحفظ نسخة.</div>
+  ${keys.map((k) => {
+    const s = STOPS[k];
+    return `<details class="card"><summary><b class="sname">${esc(s.name)}</b><span class="tag">${s.surveyed ? uiIcon('check') + 'مرصودة' : 'مؤقتة · مخطط 2014'}</span></summary>
+  ${ARTW(k, 'sm')}
   <p class="src">المصدر: ${esc(s.src)}</p>
   <label>الاسم</label><input data-f="${k}:name" value="${esc(s.name)}">
   <label>وصف قصير</label><input data-f="${k}:note" value="${esc(s.note)}">
   <div class="grid2"><div><label>خط العرض</label><input inputmode="decimal" data-f="${k}:lat" value="${s.lat.toFixed(6)}"></div><div><label>خط الطول</label><input inputmode="decimal" data-f="${k}:lng" value="${s.lng.toFixed(6)}"></div></div>
-  <div class="chips"><button type="button" data-act="here:${k}">📍 استخدم موقعي الحالي</button></div>
+  <div class="chips"><button class="sm" type="button" data-act="here:${k}">${uiIcon('pin')}استخدم موقعي الحالي</button></div>
   <label>نطاق الوصول (متر)</label><input inputmode="numeric" data-f="${k}:radius" value="${s.radius}">
   <label>التسهيلات (سطر لكل تسهيل)</label><textarea data-f="${k}:fac">${esc(s.fac.join('\n'))}</textarea>
   <label>وصف المشهد (للإعاقة البصرية)</label><textarea data-f="${k}:scene">${esc(s.scene)}</textarea>
   <label>ملاحظة معمارية</label><textarea data-f="${k}:tech">${esc(s.tech)}</textarea>
   <label>حكاية</label><textarea data-f="${k}:story">${esc(s.story)}</textarea>
   <label>سؤال تأمل للأطفال</label><textarea data-f="${k}:quest">${esc(s.quest)}</textarea>
-  <div class="chips">${[['paved','ممهد'],['stairs','سلالم'],['rest','راحة'],['wc','دورة مياه'],['audio','إرشاد صوتي'],['tactile','أحزمة لمسية']].map(([f,l])=>chip(l,s[f],`flag:${k}:${f}`)).join('')}</div></details>`}).join('')}
-  <h2>الخدمات</h2>${SERVICES.map((s,i)=>`<details class="card"><summary><b>${esc(s.name)}</b> (${KIND_LABEL[s.kind]}) ${s.surveyed?'✅':'⚠️ من المخطط'}</summary>
-  <p class="src">المصدر: ${esc(s.src||'مخطط الموقع العام 2014')}</p>
+  <div class="chips">${[['paved', 'ممهد'], ['stairs', 'سلالم'], ['rest', 'راحة'], ['wc', 'دورة مياه'], ['audio', 'إرشاد صوتي'], ['tactile', 'أحزمة لمسية']].map(([f, l]) => chip(l, s[f], `flag:${k}:${f}`)).join('')}</div></details>`;
+  }).join('')}
+  <h2>الخدمات</h2>
+  ${SERVICES.map((s, i) => `<details class="card"><summary><b class="sname">${esc(s.name)}</b><span class="tag">${KIND_LABEL[s.kind]}</span></summary>
+  <p class="src">المصدر: ${esc(s.src || 'مخطط الموقع العام 2014')}</p>
   <label>الاسم</label><input data-s="${i}:name" value="${esc(s.name)}">
   <div class="grid2"><div><label>خط العرض</label><input inputmode="decimal" data-s="${i}:lat" value="${s.lat.toFixed(6)}"></div><div><label>خط الطول</label><input inputmode="decimal" data-s="${i}:lng" value="${s.lng.toFixed(6)}"></div></div>
-  <div class="chips"><button type="button" data-act="shere:${i}">📍 استخدم موقعي الحالي</button></div></details>`).join('')}
-  <div class="card"><h2>النسخ الاحتياطي</h2><div class="chips"><button type="button" data-act="export">تصدير الإعدادات</button><button type="button" data-act="import">استيراد</button><button type="button" data-act="lockEdit">قفل التحرير</button><button type="button" class="warn" data-act="reset">إعادة الضبط للقيم المؤقتة</button></div>
-  <textarea id="io" placeholder="هنا يظهر نص التصدير، أو الصق نصًا للاستيراد"></textarea></div>`;
+  <div class="chips"><button class="sm" type="button" data-act="shere:${i}">${uiIcon('pin')}استخدم موقعي الحالي</button></div></details>`).join('')}
+  <section class="card"><h2>النسخ الاحتياطي</h2><div class="chips"><button type="button" data-act="export">تصدير الإعدادات</button><button type="button" data-act="import">استيراد</button><button type="button" data-act="lockEdit">قفل التحرير</button><button type="button" class="warn" data-act="reset">إعادة الضبط للقيم المؤقتة</button></div>
+  <textarea id="io" placeholder="هنا يظهر نص التصدير، أو الصق نصًا للاستيراد"></textarea></section>`;
 }
 
-function render(){
-  const act=document.activeElement,keep=act&&act.dataset&&(act.dataset.f||act.dataset.s)?{k:act.dataset.f?'f':'s',v:act.dataset.f||act.dataset.s}:null;
-  const open=[...document.querySelectorAll('details[open] summary b')].map(b=>b.textContent);
-  if(tab==='edit'&&!isAdmin())tab='visit';
-  const v={visit:viewVisit,live:viewLive,committee:viewCommittee,edit:viewEdit}[tab]||viewVisit;
-  document.getElementById('app').innerHTML=`<div data-ui="${uiMode()}">${v()}</div>`+
-   `<nav class="tabs" aria-label="التبويبات">${[['visit','الزيارة'],['live','الجولة'],['committee','اللجنة'],...(isAdmin()?[['edit','تحرير']]:[])].map(([id,l])=>`<button type="button" data-tab="${id}" ${tab===id?'aria-current="page"':''}>${l}</button>`).join('')}</nav>`;
-  document.querySelectorAll('details summary b').forEach(b=>{if(open.includes(b.textContent))b.closest('details').open=true});
-  if(keep){const el=document.querySelector(`[data-${keep.k}="${keep.v}"]`);if(el)el.focus()}
+/* ---------- render ---------- */
+function render() {
+  const act = document.activeElement;
+  const keep = act && act.dataset && (act.dataset.f || act.dataset.s) ? { k: act.dataset.f ? 'f' : 's', v: act.dataset.f || act.dataset.s } : null;
+  const open = [...document.querySelectorAll('details[open] > summary')].map((s) => s.textContent.trim());
+  if (tab === 'edit' && !isAdmin()) tab = 'visit';
+  const v = { visit: viewVisit, live: viewLive, committee: viewCommittee, edit: viewEdit }[tab] || viewVisit;
+  const tabs = [['visit', 'الزيارة'], ['live', 'الجولة'], ['committee', 'اللجنة'], ...(isAdmin() ? [['edit', 'تحرير']] : [])];
+  document.getElementById('app').innerHTML = `<div data-ui="${uiMode()}">${v()}</div>` +
+    `<nav class="tabs" aria-label="التبويبات">${tabs.map(([id, l]) => `<button type="button" data-tab="${id}" ${tab === id ? 'aria-current="page"' : ''}>${tabIcon(id)}<span>${l}</span></button>`).join('')}</nav>`;
+  document.querySelectorAll('details').forEach((d) => {
+    const t = d.querySelector(':scope > summary');
+    if (t && open.includes(t.textContent.trim())) d.open = true;
+  });
+  if (keep) { const el = document.querySelector(`[data-${keep.k}="${keep.v}"]`); if (el) el.focus(); }
 }
 
 /* ---------- events ---------- */
-document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-tab],[data-act]');if(!t)return;
-  if(t.dataset.tab){tab=t.dataset.tab;history.replaceState(null,'','#'+tab);render();window.scrollTo(0,0);return}
-  const [a,x,y]=t.dataset.act.split(':');
-  const best=compute(ctx()).best;
-  switch(a){
-    case'need':P.needs=P.needs.includes(x)?P.needs.filter(n=>n!==x):[...P.needs,x];break;
-    case'age':P.age=x;break;case'bg':P.bg=x;break;case'dur':P.duration=Number(x);break;
-    case'pref':P.prefs[x]=!P.prefs[x];break;case'ov':P.overrides[x]=!P.overrides[x];break;case'fb':P.feedback=x;break;
-    case'regen':P.signals={speed:['بطيئة','متوسطة','سريعة'][Math.floor(Math.random()*3)],stops:1+Math.floor(Math.random()*5),backtracks:Math.floor(Math.random()*4),dwell:Math.random()>.5?'طويلة':'قصيرة'};break;
-    case'open':openStop=openStop===x?null:x;break;
-    case'speak':{const st=Object.values(STOPS).find(s=>s.name===x);if(st){const c=ctx();const i=best?best.list.indexOf(st):-1;say(assistLines(st,c,i>=0?best.list[i+1]:undefined).map(l=>l.text).join(' '))}return}
-    case'goLive':tab='live';history.replaceState(null,'','#live');break;
-    case'startLive':startLive();return;case'stopLive':stopLive();return;
-    case'toggleSpeak':speak=!speak;store.set('montazah.speak',speak);break;
-    case'resetLive':live.arrived=[];live.current=null;live.log=[];break;
-    case'simNext':if(!best)return;live.sim=true;live.simStep=live.simStep+1>=best.list.length?0:live.simStep+1;{const st=best.list[live.simStep];live.current=live.simStep;if(!live.arrived.includes(st.name))live.arrived.push(st.name);say(assistLines(st,ctx(),best.list[live.simStep+1]).map(l=>l.text).join(' '))}break;
-    case'sc':scKey=x;break;
-    case'flag':{const k=x,f=y;const e2=edits.stops[k]=edits.stops[k]||{};e2[f]=!STOPS[k][f];saveEdits();render();return}
-    case'here':captureHere(c=>{const e2=edits.stops[x]=edits.stops[x]||{};e2.lat=c.latitude;e2.lng=c.longitude;e2.surveyed=true;saveEdits();render()});return;
-    case'shere':captureHere(c=>{const arr=edits.services||SERVICES.map(s=>({...s}));arr[x]={...arr[x],lat:c.latitude,lng:c.longitude,surveyed:true};edits.services=arr;saveEdits();render()});return;
-    case'lockEdit':store.set('montazah.admin',false);tab='visit';history.replaceState(null,'','#visit');render();return;
-    case'export':document.getElementById('io').value=JSON.stringify(edits);return;
-    case'import':try{const o=JSON.parse(document.getElementById('io').value);if(o&&o.stops){edits=o;saveEdits();render()}else alert('نص غير صالح')}catch{alert('نص غير صالح')}return;
-    case'reset':if(t.dataset.confirm){edits={stops:{},services:null};saveEdits();render()}else{t.dataset.confirm='1';t.textContent='اضغط مرة أخرى للتأكيد';}return;
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-tab],[data-act]');
+  if (!t) return;
+  if (t.dataset.tab) { tab = t.dataset.tab; history.replaceState(null, '', '#' + tab); render(); window.scrollTo(0, 0); return; }
+  const [a, x, y] = t.dataset.act.split(':');
+  const best = compute(ctx()).best;
+  switch (a) {
+    case 'need': P.needs = P.needs.includes(x) ? P.needs.filter((n) => n !== x) : [...P.needs, x]; break;
+    case 'age': P.age = x; break;
+    case 'bg': P.bg = x; break;
+    case 'dur': P.duration = Number(x); break;
+    case 'pref': P.prefs[x] = !P.prefs[x]; break;
+    case 'ov': P.overrides[x] = !P.overrides[x]; break;
+    case 'fb': P.feedback = x; break;
+    case 'regen': P.signals = { speed: ['بطيئة', 'متوسطة', 'سريعة'][Math.floor(Math.random() * 3)], stops: 1 + Math.floor(Math.random() * 5), backtracks: Math.floor(Math.random() * 4), dwell: Math.random() > .5 ? 'طويلة' : 'قصيرة' }; break;
+    case 'open': openStop = openStop === x ? null : x; break;
+    case 'speak': {
+      const st = Object.values(STOPS).find((s) => s.name === x);
+      if (st) { const c = ctx(); const i = best ? best.list.indexOf(st) : -1; say(assistLines(st, c, i >= 0 ? best.list[i + 1] : undefined).map((l) => l.text).join(' ')); }
+      return;
+    }
+    case 'goLive': tab = 'live'; history.replaceState(null, '', '#live'); break;
+    case 'startLive': startLive(); return;
+    case 'stopLive': stopLive(); return;
+    case 'toggleSpeak': speak = !speak; store.set('montazah.speak', speak); break;
+    case 'resetLive': live.arrived = []; live.current = null; live.log = []; break;
+    case 'simNext':
+      if (!best) return;
+      live.sim = true;
+      live.simStep = live.simStep + 1 >= best.list.length ? 0 : live.simStep + 1;
+      { const st = best.list[live.simStep]; live.current = live.simStep; if (!live.arrived.includes(st.name)) live.arrived.push(st.name); say(assistLines(st, ctx(), best.list[live.simStep + 1]).map((l) => l.text).join(' ')); }
+      break;
+    case 'sc': scKey = x; break;
+    case 'flag': { const k = x, f = y; const e2 = edits.stops[k] = edits.stops[k] || {}; e2[f] = !STOPS[k][f]; saveEdits(); render(); return; }
+    case 'here': captureHere((c) => { const e2 = edits.stops[x] = edits.stops[x] || {}; e2.lat = c.latitude; e2.lng = c.longitude; e2.surveyed = true; saveEdits(); render(); }); return;
+    case 'shere': captureHere((c) => { const arr = edits.services || SERVICES.map((s) => ({ ...s })); arr[x] = { ...arr[x], lat: c.latitude, lng: c.longitude, surveyed: true }; edits.services = arr; saveEdits(); render(); }); return;
+    case 'lockEdit': store.set('montazah.admin', false); tab = 'visit'; history.replaceState(null, '', '#visit'); render(); return;
+    case 'export': document.getElementById('io').value = JSON.stringify(edits); return;
+    case 'import': try { const o = JSON.parse(document.getElementById('io').value); if (o && o.stops) { edits = o; saveEdits(); render(); } else alert('نص غير صالح'); } catch { alert('نص غير صالح'); } return;
+    case 'reset': if (t.dataset.confirm) { edits = { stops: {}, services: null }; saveEdits(); render(); } else { t.dataset.confirm = '1'; t.textContent = 'اضغط مرة أخرى للتأكيد'; } return;
   }
-  saveP();render();
+  saveP();
+  render();
 });
-document.addEventListener('change',e=>{
-  const el=e.target;
-  if(el.dataset.f){const [k,f]=el.dataset.f.split(':');const e2=edits.stops[k]=edits.stops[k]||{};
-    if(f==='lat'||f==='lng'){const n=parseFloat(el.value);if(isNaN(n))return;e2[f]=n;e2.surveyed=true}
-    else if(f==='radius'){const n=parseInt(el.value);if(isNaN(n)||n<5)return;e2.radius=n}
-    else if(f==='fac')e2.fac=el.value.split('\n').map(x=>x.trim()).filter(Boolean);
-    else e2[f]=el.value;
-    saveEdits();render();}
-  if(el.dataset.s){const [i,f]=el.dataset.s.split(':');const arr=edits.services||SERVICES.map(s=>({...s}));
-    if(f==='lat'||f==='lng'){const n=parseFloat(el.value);if(isNaN(n))return;arr[i][f]=n;arr[i].surveyed=true}else arr[i][f]=el.value;
-    edits.services=arr;saveEdits();render();}
+document.addEventListener('change', (e) => {
+  const el = e.target;
+  if (el.dataset.f) {
+    const [k, f] = el.dataset.f.split(':');
+    const e2 = edits.stops[k] = edits.stops[k] || {};
+    if (f === 'lat' || f === 'lng') { const n = parseFloat(el.value); if (isNaN(n)) return; e2[f] = n; e2.surveyed = true; }
+    else if (f === 'radius') { const n = parseInt(el.value); if (isNaN(n) || n < 5) return; e2.radius = n; }
+    else if (f === 'fac') e2.fac = el.value.split('\n').map((x) => x.trim()).filter(Boolean);
+    else e2[f] = el.value;
+    saveEdits(); render();
+  }
+  if (el.dataset.s) {
+    const [i, f] = el.dataset.s.split(':');
+    const arr = edits.services || SERVICES.map((s) => ({ ...s }));
+    if (f === 'lat' || f === 'lng') { const n = parseFloat(el.value); if (isNaN(n)) return; arr[i][f] = n; arr[i].surveyed = true; } else arr[i][f] = el.value;
+    edits.services = arr; saveEdits(); render();
+  }
 });
-if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 render();

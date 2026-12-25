@@ -62,7 +62,10 @@ const ROUTES = [
   { id: "F", name: "مسار (و): من باب المحطة", stops: ["gate_station", "water_tank", "royal_guest", "clock", "haramlek"] },
   /* مسار بدون سلالم خالص: كل محطاته ممرات ممهدة وبدون سلالم، للزوار الذين
      لا يستطيعون استخدام السلالم (كرسي متحرك أو غير ذلك). */
-  { id: "G", name: "مسار (ز): مسار بدون سلالم", stops: ["gate_main", "water_tank", "royal_guest", "clock", "greenhouse"] }
+  { id: "G", name: "مسار (ز): مسار بدون سلالم", stops: ["gate_main", "water_tank", "royal_guest", "clock", "greenhouse"] },
+  /* مسار بدون سلالم من الباب الجنوبي: لنفس الغرض، ويفيد من لا يتحمل مدخل
+     البوابة الرئيسية المزدحم (حساسية حسية مع حركة محدودة). */
+  { id: "H", name: "مسار (ح): مسار بدون سلالم من باب المحطة", fallback: true, stops: ["gate_station", "water_tank", "royal_guest", "clock", "greenhouse"] }
 ];
 let ROUTE_AGG = [];
 function rebuild() {
@@ -76,6 +79,7 @@ function rebuild() {
     return {
       id: r.id,
       name: r.name,
+      fallback: !!r.fallback,
       list,
       paved: list.every((s) => s.paved),
       stairs: list.some((s) => s.stairs),
@@ -255,11 +259,15 @@ function reasonsFor(route, c) {
 function compute(c) {
   const allowed = [];
   const excluded = [];
-  ROUTE_AGG.forEach((route) => {
+  const consider = (route) => {
     const e = evaluate(route, c);
     if (e.ok) allowed.push({ route, score: e.score });
     else excluded.push({ route, why: e.why });
-  });
+  };
+  /* المسارات الاحتياطية (fallback) تُستخدم فقط لما مفيش أي مسار عادي مناسب،
+     فإضافتها ما بتغيّرش اختيار أي زائر عنده مسار. */
+  ROUTE_AGG.filter((r) => !r.fallback).forEach(consider);
+  if (!allowed.length) ROUTE_AGG.filter((r) => r.fallback).forEach(consider);
   allowed.sort((a, b) => b.score - a.score);
   return {
     best: allowed.length ? allowed[0].route : null,
