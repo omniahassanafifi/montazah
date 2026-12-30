@@ -1,6 +1,17 @@
 import * as L from './logic.js';
 import { modelStatus, classify, classifyRules } from './model.js';
 import { stationArt, serviceIcon, tabIcon, heroBand, compass, uiIcon, PAL } from './art.js';
+import { loadNotes, addNote, updateNote, deleteNote, sortNotes, noteDate, exportText } from './notebook.js';
+import { answerQuestion, FAQ } from './ask.js';
+/* ============================================================
+   ⚙️ رابط بوت الذكاء الاصطناعي — المكان الوحيد اللي بتتغير فيه
+   ------------------------------------------------------------
+   بعد ما تعملي الـCloudflare Worker، خدي رابطه (شكله زي:
+   https://montazah-bot.omnia.workers.dev) وحطيه هنا بين علامتي التنصيص.
+   لو سبتيها فاضية: التطبيق هيشتغل بالبحث المحلي زي v7 بالظبط.
+   ============================================================ */
+const BOT_URL = 'https://montazah-bot.omnia-hassan-afifi.workers.dev';
+
 const {STOPS,SERVICES,ROUTES,KIND_LABEL,NEEDS,NEED_LABEL,EMOJI,AGES,BGS,AGE_LABEL,BG_LABEL,buildCtx,analyzeSignals,assistLines,reasonsFor,compute,tagsFor,minText,restShort,ARABIC_NUMBERS,SCENARIOS,scenarioContext,NOOV,rebuild}=L;
 
 /* ---------- storage (works in an installed app / normal browser) ---------- */
@@ -50,6 +61,21 @@ let tab=location.hash.slice(1)||'visit';
 if(tab==='edit'&&!isAdmin())tab='visit';
 let openStop=null,scKey=null,speak=store.get('montazah.speak',true);
 const live={on:false,pos:null,acc:null,msg:'',arrived:[],current:null,log:[],watch:null,sim:false,simStep:-1,near:null,samples:[],inside:null};
+
+/* ---------- الدفتر والأسئلة ---------- */
+let notes=loadNotes();
+let noteSt=store.get('montazah.noteSt',null);
+let noteDraft='';
+let noteEdit=null;
+let noteMsg='';
+let askDraft='';
+let askRes=null;
+let askAI=null;   /* رد البوت */
+let askBusy=false; /* البوت بيفكر */
+let askNote='';    /* ملاحظة تحت السؤال (مثلاً: رجعنا للبحث المحلي) */
+let askSeq=0;      /* عشان رد قديم ميتكتبش فوق سؤال جديد */
+const byName=(n)=>Object.values(STOPS).find((s)=>s.name===n);
+const keyOf=(n)=>Object.keys(STOPS).find((k)=>STOPS[k].name===n)||'';
 
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function ctx(){
@@ -294,6 +320,8 @@ function viewVisit() {
 
   ${stationSheet()}
 
+  ${askCard()}
+
   <section class="card">
     <h2>${kid ? 'عجبتك الرحلة؟' : 'بعد الجولة: استبيان قصير'}</h2>
     <p class="muted">إجابتك تُحدّث ملفك على الجهاز وتغيّر توصية الزيارة القادمة.</p>
@@ -359,6 +387,8 @@ function viewLive() {
     </div>
   </section>
 
+  ${askCard()}
+
   <section class="card">
     <h2>موقعك على المسار</h2>
     ${mapSvg(best, pos || null, { compact: true })}
@@ -375,6 +405,199 @@ function viewLive() {
     <div class="chips"><button type="button" data-act="simNext">${live.simStep < 0 ? uiIcon('play') + 'محاكاة: ابدأ المشي' : live.simStep + 1 >= best.list.length ? uiIcon('restart') + 'ابدأ من جديد' : uiIcon('walk') + 'محاكاة: وصلت للمحطة التالية'}</button></div>
     ${live.arrived.length ? `<p><b>وصلت:</b> ${live.arrived.map(esc).join('، ')}</p><div class="chips"><button class="sm" type="button" data-act="resetLive">مسح السجل</button></div>` : ''}
   </section>`;
+}
+
+/* ---------- الدفتر والأسئلة ---------- */
+function currentStationName(){
+  if(live.inside&&live.inside.name)return live.inside.name;
+  if(live.arrived.length)return live.arrived[live.arrived.length-1];
+  return null;
+}
+function noteStationName(){
+  const cur=currentStationName();
+  if(cur&&byName(cur))return cur;
+  if(noteSt&&byName(noteSt))return noteSt;
+  const best=compute(ctx()).best;
+  return best&&best.list.length?best.list[0].name:Object.values(STOPS)[0].name;
+}
+function askContext(){
+  const c=ctx(),best=compute(c).best;
+  let anchor=null;
+  if(live.pos)anchor={lat:live.pos.lat,lng:live.pos.lng,label:'موقعك الحالي'};
+  else if(live.inside&&byName(live.inside.name)){const st=byName(live.inside.name);anchor={lat:st.lat,lng:st.lng,label:st.name}}
+  else if(best&&best.list.length){const st=best.list[0];anchor={lat:st.lat,lng:st.lng,label:st.name+' (بداية مسارك)'}}
+  return {stops:STOPS,services:SERVICES,routes:L.ROUTE_AGG,best,duration:c.duration,anchor};
+}
+/* بيانات التطبيق اللي البوت بيجاوب منها: المحطات والخدمات وبيانات الإتاحة
+   والمسارات، وملف الزائر الحالي. بتتبني من نفس بيانات التطبيق، فأي تعديل
+   في تبويب التعديل بيوصل للبوت. */
+function buildBrief(){
+  const out=[];
+  out.push('التطبيق: «الإتاحة الشاملة في حديقة المنتزه» — نموذج تجريبي (بايلوت) لرسالة دكتوراه عن تخصيص تجربة الزيارة حسب احتياج الزائر وسلوكه وتفضيلاته.');
+  out.push('فيه: ملف الزائر (احتياجات + وقت متاح + عمر + خلفية + تفضيلات)، تحليل وحدات سلوكية، مساعد لكل محطة، مسارات مقترحة، تتبع الجولة بالـGPS، دفتر ملاحظات، استبيان بعد الجولة، وشاشة لجنة فيها سيناريوهات.');
+  out.push('المصدر: مخطط الموقع العام 2014 من كتاب «المنتزه: القصور والحدائق الملكية» (محمد عوض، مكتبة الإسكندرية)، ص100-101، والمعلومات التاريخية من نفس الكتاب. إحداثيات المحطات تقريبية من المخطط، مش مرصودة ميدانيًا.');
+  out.push('تنبيه: خصائص الإتاحة (تمهيد الممرات، السلالم، الظل، الهدوء، الأحزمة اللمسية، نقاط الراحة، الإرشاد الصوتي) افتراضية لحين الرصد الميداني.');
+  out.push('');
+  out.push('## المحطات ('+Object.keys(STOPS).length+')');
+  Object.values(STOPS).forEach((s)=>{
+    const tags=[];
+    if(s.paved)tags.push('ممر ممهد');
+    tags.push(s.stairs?'سلالم':'بدون سلالم');
+    if(s.shade>=2)tags.push('ظل');
+    if(s.quiet>=3)tags.push('هادئ');
+    if(s.rest)tags.push('نقطة راحة');
+    if(s.wc)tags.push('دورة مياه قريبة');
+    if(s.audio)tags.push('إرشاد صوتي');
+    if(s.tactile)tags.push('أحزمة لمسية');
+    out.push('- '+s.name+' | '+s.note+' | '+Math.round(s.min)+' دقيقة تقديرية | '+tags.join('، '));
+    out.push('  الحكاية: '+s.story);
+    out.push('  معمارية: '+s.tech);
+    if(s.fac&&s.fac.length)out.push('  تسهيلات: '+s.fac.join('، '));
+    if(s.scene)out.push('  وصف المشهد للمكفوفين: '+s.scene);
+    out.push('  المصدر: '+s.factSrc);
+  });
+  out.push('');
+  out.push('## الخدمات ('+SERVICES.length+')');
+  const kL={wc:'دورة مياه',aid:'إسعافات أولية',parking:'انتظار سيارات'};
+  out.push(SERVICES.map((s)=>s.name+' ['+(kL[s.kind]||s.kind)+']').join('، '));
+  out.push('مواقع الخدمات من مخطط 2014، والمسافات محسوبة من إحداثيات تقريبية.');
+  out.push('');
+  out.push('## المسارات');
+  (L.ROUTE_AGG||[]).forEach((r)=>{
+    out.push('- '+r.name+' | '+r.list.length+' محطات | '+Math.round(r.min)+' دقيقة تقديرية | '+Math.round(r.dist)+' متر تقريبي | '+(r.stairs?'فيه سلالم':'بدون سلالم')+' | '+r.rest+' نقاط راحة | '+(r.paved?'ممرات ممهدة':'مش كلها ممهدة'));
+    out.push('  المحطات: '+r.list.map((x)=>x.name).join(' ← '));
+  });
+  const c=ctx();
+  const best=compute(c).best;
+  out.push('');
+  out.push('## الزائر الحالي');
+  const needNames=(c.needs&&c.needs.size)?Array.from(c.needs).map((k)=>NEED_LABEL[k]||k).join('، '):'مفيش احتياج مسجّل';
+  out.push('- الاحتياجات: '+needNames);
+  out.push('- الوقت المتاح: '+c.duration+' دقيقة');
+  if(best)out.push('- المسار المقترح له دلوقتي: '+best.name+' ('+Math.round(best.min)+' دقيقة، '+Math.round(best.dist)+' متر، '+best.rest+' نقاط راحة، '+(best.stairs?'فيه سلالم':'بدون سلالم')+')');
+  return out.join('\n');
+}
+
+function aiHtml(text){
+  const lines=text.split('\n').map((l)=>l.trim()).filter(Boolean);
+  const names=Object.values(STOPS).map((s)=>s.name).filter((n)=>text.indexOf(n)>=0).slice(0,5);
+  return `<div class="answer">
+    <h3>إجابة البوت</h3>
+    <ul>${lines.map((l)=>`<li>${esc(l)}</li>`).join('')}</ul>
+    ${names.length?`<div class="chips">${names.map((n)=>`<button class="sm" type="button" data-act="open:${esc(n)}">${esc(n)}</button>`).join('')}</div>`:''}
+    <span class="src">إجابة مولّدة من محتوى التطبيق</span>
+  </div>`;
+}
+
+async function runAsk(q){
+  const text=String(q==null?'':q).trim();
+  askDraft=text; askRes=null; askAI=null; askNote='';
+  if(!text){ askBusy=false; render(); return; }
+
+  /* مفيش رابط Worker: البحث المحلي زي v7 */
+  if(!BOT_URL){ askRes=answerQuestion(text,askContext()); askBusy=false; render(); return; }
+
+  const seq=++askSeq;
+  askBusy=true; render();
+  let answer='';
+  try{
+    const ctl=new AbortController();
+    const timer=setTimeout(()=>ctl.abort(),18000);
+    const res=await fetch(BOT_URL.replace(/\/+$/,'')+'/',{
+      method:'POST',
+      headers:{'content-type':'application/json'},
+      body:JSON.stringify({question:text,brief:buildBrief()}),
+      signal:ctl.signal
+    });
+    clearTimeout(timer);
+    if(!res.ok)throw new Error('HTTP '+res.status);
+    const data=await res.json();
+    answer=String((data&&data.answer)||'').trim();
+    if(!answer)throw new Error('empty');
+  }catch(err){
+    if(seq!==askSeq)return;
+    askBusy=false;
+    askRes=answerQuestion(text,askContext());
+    askNote='البوت مش متاح دلوقتي، دي إجابة البحث المحلي.';
+    render(); return;
+  }
+  if(seq!==askSeq)return;
+  askBusy=false; askAI=answer;
+  render();
+}
+function askHtml(r){
+  return `<div class="answer${r.ok?'':' none'}">
+    <h3>${esc(r.title)}</h3>
+    <ul>${r.lines.map((l)=>`<li>${l.label?'<b>'+esc(l.label)+':</b> ':''}${esc(l.text)}</li>`).join('')}</ul>
+    ${r.stations.length?`<div class="chips">${r.stations.map((n)=>`<button class="sm" type="button" data-act="open:${esc(n)}">${esc(n)}</button>`).join('')}</div>`:''}
+    ${r.source?`<span class="src">المصدر: ${esc(r.source)}</span>`:''}
+  </div>`;
+}
+function askCard(){
+  const hint=BOT_URL
+    ?'البوت بيجاوب من محتوى التطبيق: المحطات والخدمات وبيانات الإتاحة والمسارات. ولو المعلومة مش موجودة بيقول كده.'
+    :'الإجابة من محتوى التطبيق نفسه: المحطات والخدمات وبيانات الإتاحة والمسارات. مفيش سيرفر، ومفيش معلومة من برّه التطبيق.';
+  return `<section class="card">
+    <h2>اسأل عن الحديقة</h2>
+    <p class="muted">${hint}</p>
+    <div class="askrow">
+      <input data-askin type="text" inputmode="search" enterkeyhint="search" placeholder="اكتب سؤالك… مثال: فين أقرب دورة مياه؟" value="${esc(askDraft)}" aria-label="سؤالك عن الحديقة">
+      <button class="primary" type="button" data-act="askGo"${askBusy?' disabled':''}>${askBusy?'بيفكر…':uiIcon('search')+'اسأل'}</button>
+    </div>
+    ${askNote?`<p class="muted">${esc(askNote)}</p>`:''}
+    ${askAI?aiHtml(askAI):''}
+    ${askRes?askHtml(askRes):''}
+    <div class="chips">${FAQ.map((q,i)=>`<button class="sm" type="button" data-act="askFaq:${i}">${esc(q)}</button>`).join('')}</div>
+  </section>`;
+}
+function noteItem(n){
+  const editing=noteEdit===n.id;
+  return `<div class="noteitem">
+    <div class="notehead"><b>${esc(n.name)}</b><span class="src">${esc(noteDate(n.u||n.t))}</span></div>
+    ${editing
+      ? `<textarea data-noteedit="${esc(n.id)}">${esc(n.text)}</textarea>
+         <div class="chips"><button class="primary sm" type="button" data-act="noteSaveEdit:${esc(n.id)}">حفظ التعديل</button><button class="sm" type="button" data-act="noteCancel">إلغاء</button></div>`
+      : `<p class="notetext">${esc(n.text)}</p>
+         <div class="chips"><button class="sm" type="button" data-act="noteEdit:${esc(n.id)}">تعديل</button><button class="sm warn" type="button" data-act="noteDel:${esc(n.id)}">مسح</button></div>`}
+  </div>`;
+}
+function viewNotes(){
+  const names=Object.values(STOPS).map((s)=>s.name);
+  const sel=noteStationName();
+  const list=sortNotes(notes);
+  return `<header class="hero">
+    <span class="kicker">دفترك</span>
+    <h1>ملاحظاتك في الحديقة</h1>
+    <p class="sub">اكتب اللي تلاحظه في كل محطة، ويتحفظ على جهازك ويرجعلك لما تفتح التطبيق تاني.</p>
+    ${heroBand()}
+  </header>
+
+  <section class="card">
+    <h2>ملاحظة جديدة</h2>
+    <p class="muted">${currentStationName()?`أنت دلوقتي عند: <b>${esc(currentStationName())}</b>.`:'اختار المحطة اللي بتكتب عنها من القايمة.'}</p>
+    <label for="noteSt">المحطة</label>
+    <select id="noteSt" data-notest>${names.map((n)=>`<option value="${esc(n)}"${n===sel?' selected':''}>${esc(n)}</option>`).join('')}</select>
+    <label for="noteText">الملاحظة</label>
+    <textarea id="noteText" data-notetext placeholder="مثال: الممر هنا ضيق عند البوابة، أو الظل قليل بعد الضهر.">${esc(noteDraft)}</textarea>
+    <div class="chips">
+      <button class="primary" type="button" data-act="noteSave">${uiIcon('check')}حفظ الملاحظة</button>
+      ${noteDraft?`<button type="button" data-act="noteClear">مسح المكتوب</button>`:''}
+    </div>
+    ${noteMsg?`<div class="banner ok">${esc(noteMsg)}</div>`:''}
+    <p class="src">الملاحظات بتتحفظ على جهازك بس، ومش بتتبعت لحد.</p>
+  </section>
+
+  <section class="card">
+    <h2>ملاحظاتك${list.length?' ('+list.length+')':''}</h2>
+    ${list.length?list.map(noteItem).join(''):'<p class="muted">لسه مفيش ملاحظات. اكتب أول واحدة فوق، وهتلاقيها هنا في القايمة.</p>'}
+  </section>
+
+  ${list.length?`<details class="card">
+    <summary>تصدير الملاحظات كنص</summary>
+    <p class="muted">نص جاهز تنسخه أو تبعته.</p>
+    <textarea id="noteOut" readonly>${esc(exportText(notes))}</textarea>
+    <div class="chips"><button type="button" data-act="noteCopy">نسخ النص</button><button type="button" data-act="noteShare">إرسال</button></div>
+  </details>`:''}`;
 }
 
 /* ---------- اللجنة ---------- */
@@ -474,8 +697,8 @@ function render() {
   const keep = act && act.dataset && (act.dataset.f || act.dataset.s) ? { k: act.dataset.f ? 'f' : 's', v: act.dataset.f || act.dataset.s } : null;
   const open = [...document.querySelectorAll('details[open] > summary')].map((s) => s.textContent.trim());
   if (tab === 'edit' && !isAdmin()) tab = 'visit';
-  const v = { visit: viewVisit, live: viewLive, committee: viewCommittee, edit: viewEdit }[tab] || viewVisit;
-  const tabs = [['visit', 'الزيارة'], ['live', 'الجولة'], ['committee', 'اللجنة'], ...(isAdmin() ? [['edit', 'تحرير']] : [])];
+  const v = { visit: viewVisit, live: viewLive, committee: viewCommittee, notes: viewNotes, edit: viewEdit }[tab] || viewVisit;
+  const tabs = [['visit', 'الزيارة'], ['live', 'الجولة'], ['committee', 'اللجنة'], ['notes', 'الدفتر'], ...(isAdmin() ? [['edit', 'تحرير']] : [])];
   document.getElementById('app').innerHTML = `<div data-ui="${uiMode()}">${v()}</div>` +
     `<nav class="tabs" aria-label="التبويبات">${tabs.map(([id, l]) => `<button type="button" data-tab="${id}" ${tab === id ? 'aria-current="page"' : ''}>${tabIcon(id)}<span>${l}</span></button>`).join('')}</nav>`;
   document.querySelectorAll('details').forEach((d) => {
@@ -526,12 +749,58 @@ document.addEventListener('click', (e) => {
     case 'export': document.getElementById('io').value = JSON.stringify(edits); return;
     case 'import': try { const o = JSON.parse(document.getElementById('io').value); if (o && o.stops) { edits = o; saveEdits(); render(); } else alert('نص غير صالح'); } catch { alert('نص غير صالح'); } return;
     case 'reset': if (t.dataset.confirm) { edits = { stops: {}, services: null }; saveEdits(); render(); } else { t.dataset.confirm = '1'; t.textContent = 'اضغط مرة أخرى للتأكيد'; } return;
+
+    /* ---------- الأسئلة ---------- */
+    case 'askGo': { const el = document.querySelector('[data-askin]'); runAsk(el ? el.value : askDraft); return; }
+    case 'askFaq': runAsk(FAQ[Number(x)] || ''); return;
+
+    /* ---------- الدفتر ---------- */
+    case 'noteSave': {
+      const ta = document.querySelector('[data-notetext]'), sel = document.querySelector('[data-notest]');
+      const text = ta ? ta.value.trim() : '';
+      const name = sel ? sel.value : noteStationName();
+      if (!text) { noteMsg = 'اكتب الملاحظة الأول.'; render(); return; }
+      notes = addNote(notes, { st: keyOf(name), name, text });
+      noteSt = name; store.set('montazah.noteSt', name);
+      noteDraft = ''; noteMsg = 'اتحفظت الملاحظة على ' + name + '.';
+      render(); return;
+    }
+    case 'noteClear': noteDraft = ''; noteMsg = ''; render(); return;
+    case 'noteEdit': noteEdit = x; noteMsg = ''; render(); return;
+    case 'noteCancel': noteEdit = null; render(); return;
+    case 'noteSaveEdit': {
+      const ta = document.querySelector('[data-noteedit]');
+      const text = ta ? ta.value.trim() : '';
+      if (!text) { noteMsg = 'التعديل فاضي. اكتب نص، أو اضغط «إلغاء».'; render(); return; }
+      notes = updateNote(notes, x, text); noteEdit = null; noteMsg = 'اتحفظ التعديل.';
+      render(); return;
+    }
+    case 'noteDel': {
+      if (t.dataset.confirm) { notes = deleteNote(notes, x); if (noteEdit === x) noteEdit = null; noteMsg = 'اتمسحت الملاحظة.'; render(); return; }
+      t.dataset.confirm = '1'; t.textContent = 'اضغط مرة أخرى للتأكيد'; return;
+    }
+    case 'noteCopy': {
+      const ta = document.getElementById('noteOut');
+      const txt = ta ? ta.value : '';
+      const done = () => { noteMsg = 'تم نسخ الملاحظات.'; render(); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(done, () => { if (ta) { ta.select(); document.execCommand('copy'); } done(); });
+      } else if (ta) { ta.select(); document.execCommand('copy'); done(); }
+      return;
+    }
+    case 'noteShare': {
+      const txt = exportText(notes);
+      if (navigator.share) navigator.share({ title: 'ملاحظاتي في حديقة المنتزه', text: txt }).catch(() => {});
+      else { noteMsg = 'المشاركة مش متاحة على المتصفح ده. انسخ النص من الصندوق وابعته.'; render(); }
+      return;
+    }
   }
   saveP();
   render();
 });
 document.addEventListener('change', (e) => {
   const el = e.target;
+  if (el.dataset.notest != null) { noteSt = el.value; store.set('montazah.noteSt', el.value); return; }
   if (el.dataset.f) {
     const [k, f] = el.dataset.f.split(':');
     const e2 = edits.stops[k] = edits.stops[k] || {};
@@ -547,6 +816,16 @@ document.addEventListener('change', (e) => {
     if (f === 'lat' || f === 'lng') { const n = parseFloat(el.value); if (isNaN(n)) return; arr[i][f] = n; arr[i].surveyed = true; } else arr[i][f] = el.value;
     edits.services = arr; saveEdits(); render();
   }
+});
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (!el || !el.dataset) return;
+  if (el.dataset.notetext != null) noteDraft = el.value;
+  if (el.dataset.askin != null) askDraft = el.value;
+});
+document.addEventListener('keydown', (e) => {
+  const el = e.target;
+  if (el && el.dataset && el.dataset.askin != null && e.key === 'Enter') { e.preventDefault(); runAsk(el.value); }
 });
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 render();

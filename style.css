@@ -267,3 +267,21 @@ pre { white-space: pre-wrap; word-break: break-all; font-size: .74em; }
 [data-ui="large"] { font-size: 1.18em; line-height: 1.75; }
 [data-ui="large"] button { min-height: 56px; }
 [data-ui="large"] .muted, [data-ui="large"] .src { font-size: .95em; }
+
+/* ---------- الدفتر والأسئلة ---------- */
+.askrow { display: flex; gap: 8px; margin: 10px 0 2px; align-items: stretch; }
+.askrow input { flex: 1 1 auto; min-width: 0; }
+.askrow button { flex: 0 0 auto; }
+.answer {
+  background: #f8f0df; border: 1px solid var(--line); border-radius: 16px;
+  padding: 10px 12px; margin-top: 12px;
+}
+.answer h3 { margin: 0 0 6px; font-size: .96em; }
+.answer ul { padding-inline-start: 18px; margin: 4px 0; }
+.answer.none { background: #fff4e3; border-color: #edc79a; }
+.answer.none h3 { color: var(--terra); }
+.noteitem { border-top: 1px dashed #e9dcc3; padding: 10px 0; }
+.noteitem:first-of-type { border-top: 0; padding-top: 0; }
+.notehead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.notehead .src { margin-top: 0; text-align: end; }
+.notetext { margin: 4px 0 2px; white-space: pre-wrap; }

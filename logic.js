@@ -345,6 +345,7 @@ export {
   NEED_LABEL,
   NOOV,
   ROUTES,
+  ROUTE_AGG,
   SCENARIOS,
   SERVICES,
   STOPS,
