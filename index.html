@@ -16,7 +16,31 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="splash" aria-hidden="true">
+  <svg class="sp-mark" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+    <circle cx="60" cy="60" r="53" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="1.5"/>
+    <path d="M29 92V62a31 31 0 0 1 62 0v30" fill="none" stroke="#c9a24a" stroke-width="4.2" stroke-linecap="round"/>
+    <path d="M43 92V65a17 17 0 0 1 34 0v27" fill="none" stroke="#f7eed9" stroke-width="2.4" stroke-linecap="round" opacity=".5"/>
+    <path d="M19 92h82" stroke="#c9a24a" stroke-width="3.2" stroke-linecap="round"/>
+  </svg>
+  <div class="sp-name">المنتزه</div>
+  <div class="sp-sub">الإتاحة الشاملة في حديقة المنتزه</div>
+  <div class="sp-rule"></div>
+</div>
 <div id="app"></div>
 <script type="module" src="app.js"></script>
+<script>
+(function () {
+  var s = document.getElementById('splash');
+  if (!s) return;
+  var hide = function () {
+    if (s.classList.contains('gone')) return;
+    s.classList.add('gone');
+    setTimeout(function () { if (s.parentNode) s.parentNode.removeChild(s); }, 700);
+  };
+  setTimeout(hide, 2000);
+  s.addEventListener('click', hide);
+})();
+</script>
 </body>
 </html>

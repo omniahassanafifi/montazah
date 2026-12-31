@@ -19,10 +19,28 @@ export const PAL = {
   white: "#fffdf8"
 };
 
-const frame = (inner) =>
-  `<rect width="160" height="100" fill="${PAL.sand}"/>` +
-  `<circle cx="131" cy="21" r="10" fill="#f0d49a" opacity=".9"/>` +
-  inner;
+/* كل رسم بيتاخد في إطار واحد: سما بتدرّج دافي، شمس ناعمة، وظل خفيف على الأطراف.
+   الإطار أطول من الرسم (من -14 لـ 112) عشان الصورة تبان أكبر في كارت المحطة. */
+let artSeq = 0;
+const frame = (inner) => {
+  const id = ++artSeq;
+  return `<defs>
+    <linearGradient id="sky${id}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fdf6e4"/><stop offset=".52" stop-color="#f8ecd3"/><stop offset="1" stop-color="#f0e0c0"/>
+    </linearGradient>
+    <radialGradient id="sun${id}" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#f8d894" stop-opacity=".8"/><stop offset=".45" stop-color="#f8d894" stop-opacity=".3"/><stop offset="1" stop-color="#f8d894" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vig${id}" cx=".5" cy=".42" r=".78">
+      <stop offset=".55" stop-color="#3a3128" stop-opacity="0"/><stop offset="1" stop-color="#3a3128" stop-opacity=".12"/>
+    </radialGradient>
+  </defs>` +
+    `<rect x="0" y="-14" width="160" height="126" fill="url(#sky${id})"/>` +
+    `<circle cx="131" cy="18" r="30" fill="url(#sun${id})"/>` +
+    `<circle cx="131" cy="18" r="8.5" fill="#f4d38c" opacity=".85"/>` +
+    inner +
+    `<rect x="0" y="-14" width="160" height="126" fill="url(#vig${id})"/>`;
+};
 
 const palm = (x, s = 1) =>
   `<g transform="translate(${x} 0) scale(${s})" stroke="${PAL.green}" stroke-width="2" fill="none" stroke-linecap="round">` +
@@ -30,7 +48,7 @@ const palm = (x, s = 1) =>
   `<path d="M4 58c-6-3-9-1-11 2M4 58c5-4 9-2 11 1M4 58c-2-6 0-9 3-11M4 58c3-5 6-6 9-6"/>` +
   `</g>`;
 
-const ground = (y = 76, fill = PAL.sand2) => `<path d="M0 ${y}h160v${100 - y}H0z" fill="${fill}"/>`;
+const ground = (y = 76, fill = PAL.sand2) => `<path d="M0 ${y}h160v${112 - y}H0z" fill="${fill}"/>`;
 
 /* ---------- البوابات ---------- */
 function gate(kind) {
@@ -54,7 +72,7 @@ function gate(kind) {
       [50, 58, 66, 74, 82, 90, 98, 106, 114]
         .map((x) => `<path d="M${x} 51V76" stroke="${PAL.ink}" stroke-width="1.1" opacity=".5"/>`)
         .join("") +
-      `<path d="M0 76h160v24H0z" fill="${PAL.sand2}" opacity=".35"/>` +
+      `<path d="M0 76h160v36H0z" fill="${PAL.sand2}" opacity=".35"/>` +
       palm(146, 0.9) +
       palm(10, 0.75)
   );
@@ -182,7 +200,7 @@ function hotel() {
     win.push(`<rect x="${42 + c * 13}" y="${35 + r * 10}" width="8" height="6" rx="1" fill="${PAL.water}" stroke="${PAL.ink}" stroke-width=".8" opacity=".9"/>`);
   }
   return frame(
-    `<path d="M0 82h160v18H0z" fill="${PAL.water}" opacity=".5"/>` +
+    `<path d="M0 82h160v30H0z" fill="${PAL.water}" opacity=".5"/>` +
       ground(82, PAL.sand2) +
       `<rect x="34" y="26" width="92" height="56" fill="${PAL.stone}" stroke="${PAL.ink}" stroke-width="2"/>` +
       `<rect x="34" y="26" width="92" height="7" fill="${PAL.terra}" opacity=".75"/>` +
@@ -198,7 +216,7 @@ function hotel() {
 function cabin() {
   return frame(
     ground(80) +
-      `<path d="M0 90h160v10H0z" fill="${PAL.water}" opacity=".65"/>` +
+      `<path d="M0 90h160v22H0z" fill="${PAL.water}" opacity=".65"/>` +
       `<path d="M18 86l14-30 16 6 10-16 20 10 18-6 24 36z" fill="${PAL.stone2}" stroke="${PAL.ink}" stroke-width="1.8" stroke-linejoin="round"/>` +
       `<path d="M18 86l14-30 16 6 10-16 20 10 18-6 24 36" fill="none" stroke="${PAL.ink}" stroke-width="1.8"/>` +
       `<rect x="66" y="50" width="30" height="17" fill="${PAL.terra}" stroke="${PAL.ink}" stroke-width="2"/>` +
@@ -212,7 +230,7 @@ function cabin() {
 /* ---------- الفنار ---------- */
 function lighthouse() {
   return frame(
-    `<path d="M0 80h160v20H0z" fill="${PAL.water}" opacity=".5"/>` +
+    `<path d="M0 80h160v32H0z" fill="${PAL.water}" opacity=".5"/>` +
       `<path d="M46 82l14-10 30 4 18-8 30 14z" fill="${PAL.stone2}" stroke="${PAL.ink}" stroke-width="1.6"/>` +
       `<path d="M72 80L77 38h10l5 42z" fill="${PAL.white}" stroke="${PAL.ink}" stroke-width="2"/>` +
       `<path d="M74 62h14M75 52h12M76 44h10" stroke="${PAL.terra}" stroke-width="5" opacity=".85"/>` +
@@ -226,7 +244,7 @@ function lighthouse() {
 /* ---------- جزيرة الشاي ---------- */
 function teaIsland() {
   return frame(
-    `<path d="M0 66h160v34H0z" fill="${PAL.water}" opacity=".55"/>` +
+    `<path d="M0 66h160v46H0z" fill="${PAL.water}" opacity=".55"/>` +
       `<ellipse cx="96" cy="74" rx="34" ry="10" fill="${PAL.sand2}" stroke="${PAL.ink}" stroke-width="1.6"/>` +
       `<rect x="84" y="56" width="24" height="18" fill="${PAL.stone}" stroke="${PAL.ink}" stroke-width="2"/>` +
       `<path d="M80 56q16-14 32 0z" fill="${PAL.green2}" stroke="${PAL.ink}" stroke-width="2"/>` +
@@ -258,7 +276,7 @@ const ART = {
 
 export function stationArt(key) {
   const fn = ART[key] || ART.gate_main;
-  return `<svg class="art" viewBox="0 0 160 100" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">${fn()}</svg>`;
+  return `<svg class="art" viewBox="0 -14 160 126" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">${fn()}</svg>`;
 }
 
 /* ---------- أيقونات الخدمات ---------- */
@@ -276,6 +294,8 @@ export function serviceIcon(kind) {
 /* ---------- أيقونات التبويبات ---------- */
 export function tabIcon(id) {
   const s = `stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"`;
+  const pencil = `<path d="M4 16.5L14.5 6l3.5 3.5L7.5 20H4z" ${s}/><path d="M13 7.5l3.5 3.5" ${s}/>`;
+  const ask = `<path d="M5.6 4.2h12.8a2.2 2.2 0 0 1 2.2 2.2v6.4a2.2 2.2 0 0 1-2.2 2.2h-6.6l-4.9 3.6v-3.6H5.6a2.2 2.2 0 0 1-2.2-2.2V6.4a2.2 2.2 0 0 1 2.2-2.2z" ${s}/><path d="M10.2 8.4a1.8 1.8 0 1 1 2.6 1.6c-.5.25-.8.65-.8 1.15v.2" ${s}/><circle cx="12" cy="13.5" r=".95" fill="currentColor" stroke="none"/>`;
   const g =
     id === "visit"
       ? `<path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11z" ${s}/><circle cx="12" cy="10" r="2.6" ${s}/>`
@@ -283,7 +303,9 @@ export function tabIcon(id) {
       ? `<path d="M4 20l6-2 4 2 6-3V5l-6 3-4-2-6 3z" ${s}/><path d="M10 18V6M14 20V8" ${s}/>`
       : id === "committee"
       ? `<path d="M4 20h16" ${s}/><rect x="5" y="11" width="4" height="7" ${s}/><rect x="11" y="6" width="4" height="12" ${s}/><rect x="17" y="9" width="4" height="9" ${s}/>`
-      : `<path d="M4 16.5L14.5 6l3.5 3.5L7.5 20H4z" ${s}/><path d="M13 7.5l3.5 3.5" ${s}/>`;
+      : id === "ask"
+      ? ask
+      : pencil;
   return `<svg class="ticon" viewBox="0 0 24 24" aria-hidden="true">${g}</svg>`;
 }
 

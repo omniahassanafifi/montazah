@@ -208,14 +208,17 @@ function stationCard(st, i, c, next, showAssist) {
   const tags = tagsFor(st, c).split('، ').filter(Boolean);
   const open = openStop === st.name;
   return `<article class="stn">
-    ${ARTW(st.key)}
+    <div class="stnart">
+      ${stationArt(st.key)}
+      <div class="stncap">
+        <h3><span class="num">${i + 1}</span>${esc(st.name)}</h3>
+        <span class="meta">${esc(st.note)} • ${minText(st.min)}</span>
+      </div>
+    </div>
     <div class="stnbody">
-      <h3><span class="num">${i + 1}</span>${esc(st.name)}</h3>
-      <div class="meta">${esc(st.note)} • ${minText(st.min)}</div>
       ${tags.length ? `<div class="tags">${tags.map(tagHtml).join('')}</div>` : ''}
-      <span class="src">المصدر: ${esc(st.src)}</span>
       ${showAssist ? `<div class="chips"><button class="sm" type="button" aria-pressed="${open}" data-act="open:${esc(st.name)}">${c.age === 'child' ? uiIcon('search') + 'اكتشف' : c.needs.has('vision') ? 'صف لي المشهد' : 'ماذا أعرف عن المحطة؟'}</button><button class="sm" type="button" data-act="speak:${esc(st.name)}">${uiIcon('speaker')}اسمع</button></div>` : ''}
-      ${open ? assistHtml(st, c, next) : ''}
+      ${open ? `<div class="assist-in">${assistHtml(st, c, next)}<span class="src">المصدر: ${esc(st.src)}</span></div>` : ''}
     </div>
   </article>`;
 }
@@ -320,8 +323,6 @@ function viewVisit() {
 
   ${stationSheet()}
 
-  ${askCard()}
-
   <section class="card">
     <h2>${kid ? 'عجبتك الرحلة؟' : 'بعد الجولة: استبيان قصير'}</h2>
     <p class="muted">إجابتك تُحدّث ملفك على الجهاز وتغيّر توصية الزيارة القادمة.</p>
@@ -386,8 +387,6 @@ function viewLive() {
       <button type="button" data-act="open:${esc(target.name)}">تفاصيل</button>
     </div>
   </section>
-
-  ${askCard()}
 
   <section class="card">
     <h2>موقعك على المسار</h2>
@@ -550,6 +549,18 @@ function askCard(){
     <div class="chips">${FAQ.map((q,i)=>`<button class="sm" type="button" data-act="askFaq:${i}">${esc(q)}</button>`).join('')}</div>
   </section>`;
 }
+
+/* ---------- اسأل (تبويب مستقل) ---------- */
+function viewAsk(){
+  return `<header class="hero">
+    <span class="kicker">اسأل</span>
+    <h1>${P.age === 'child' ? 'اسأل عن الحديقة' : 'عندك سؤال عن الحديقة؟'}</h1>
+    <p class="sub">اسأل عن أي محطة أو خدمة أو مسار، والإجابة من محتوى التطبيق.</p>
+    ${heroBand()}
+  </header>
+
+  ${askCard()}`;
+}
 function noteItem(n){
   const editing=noteEdit===n.id;
   return `<div class="noteitem">
@@ -692,14 +703,17 @@ function viewEdit() {
 }
 
 /* ---------- render ---------- */
+let lastTab = null;
 function render() {
   const act = document.activeElement;
   const keep = act && act.dataset && (act.dataset.f || act.dataset.s) ? { k: act.dataset.f ? 'f' : 's', v: act.dataset.f || act.dataset.s } : null;
   const open = [...document.querySelectorAll('details[open] > summary')].map((s) => s.textContent.trim());
   if (tab === 'edit' && !isAdmin()) tab = 'visit';
-  const v = { visit: viewVisit, live: viewLive, committee: viewCommittee, notes: viewNotes, edit: viewEdit }[tab] || viewVisit;
-  const tabs = [['visit', 'الزيارة'], ['live', 'الجولة'], ['committee', 'اللجنة'], ['notes', 'الدفتر'], ...(isAdmin() ? [['edit', 'تحرير']] : [])];
-  document.getElementById('app').innerHTML = `<div data-ui="${uiMode()}">${v()}</div>` +
+  const v = { visit: viewVisit, live: viewLive, committee: viewCommittee, notes: viewNotes, ask: viewAsk, edit: viewEdit }[tab] || viewVisit;
+  const tabs = [['visit', 'الزيارة'], ['live', 'الجولة'], ['committee', 'اللجنة'], ['notes', 'الدفتر'], ['ask', 'اسأل'], ...(isAdmin() ? [['edit', 'تحرير']] : [])];
+  const entered = tab !== lastTab;
+  lastTab = tab;
+  document.getElementById('app').innerHTML = `<div data-ui="${uiMode()}"${entered ? ' class="enter"' : ''}>${v()}</div>` +
     `<nav class="tabs" aria-label="التبويبات">${tabs.map(([id, l]) => `<button type="button" data-tab="${id}" ${tab === id ? 'aria-current="page"' : ''}>${tabIcon(id)}<span>${l}</span></button>`).join('')}</nav>`;
   document.querySelectorAll('details').forEach((d) => {
     const t = d.querySelector(':scope > summary');
