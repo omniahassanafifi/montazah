@@ -4,11 +4,21 @@
    كل ملاحظة مربوطة بمحطة من محطات التطبيق.
    ============================================================ */
 
-const KEY = 'montazah.notes.v1';
+/* كل زيارة (زائر) لها دفتر لوحده: المفتاح بيتغيّر مع رقم الجلسة،
+   فملاحظات زائر ما بتظهرش عند اللي بعده. */
+const BASE = 'montazah.notes.v1';
+let SCOPE = 'none';
+
+export function setNotesScope(id) {
+  SCOPE = id ? String(id) : 'none';
+}
+
+const KEY = () => BASE + ':' + SCOPE;
 
 export function loadNotes() {
+  if (SCOPE === 'none') return [];
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(KEY());
     const list = raw ? JSON.parse(raw) : [];
     return Array.isArray(list) ? list.filter((n) => n && n.text) : [];
   } catch {
@@ -17,8 +27,9 @@ export function loadNotes() {
 }
 
 export function saveNotes(list) {
+  if (SCOPE === 'none') return false;
   try {
-    localStorage.setItem(KEY, JSON.stringify(list));
+    localStorage.setItem(KEY(), JSON.stringify(list));
     return true;
   } catch {
     return false;

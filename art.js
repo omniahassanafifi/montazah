@@ -325,7 +325,8 @@ export function uiIcon(name) {
     check: `<path d="M5 12.5l4.5 4.5L19 7" ${s}/>`,
     smile: `<circle cx="12" cy="12" r="8.4" ${s}/><path d="M8.6 14.2a4 4 0 0 0 6.8 0" ${s}/><circle cx="9.4" cy="10" r="1.1" fill="currentColor"/><circle cx="14.6" cy="10" r="1.1" fill="currentColor"/>`,
     tired: `<circle cx="12" cy="12" r="8.4" ${s}/><path d="M9 15.6h6" ${s}/><path d="M8.4 9.6l2 1M15.6 9.6l-2 1" ${s}/>`,
-    noisy: `<circle cx="12" cy="12" r="8.4" ${s}/><path d="M8.4 14.8c1.2-1.5 2.4-1.5 3.6 0s2.4 1.5 3.6 0" ${s}/><path d="M8.6 9.2h2.2M13.2 9.2h2.2" ${s}/>`
+    noisy: `<circle cx="12" cy="12" r="8.4" ${s}/><path d="M8.4 14.8c1.2-1.5 2.4-1.5 3.6 0s2.4 1.5 3.6 0" ${s}/><path d="M8.6 9.2h2.2M13.2 9.2h2.2" ${s}/>`,
+    download: `<path d="M12 4.2v10.4" ${s}/><path d="M8.2 11l3.8 3.8 3.8-3.8" ${s}/><path d="M5.4 19.4h13.2" ${s}/>`
   };
   return `<svg class="uicon" viewBox="0 0 24 24" aria-hidden="true">${p[name] || ''}</svg>`;
 }

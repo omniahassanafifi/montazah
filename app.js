@@ -1,7 +1,8 @@
 import * as L from './logic.js';
 import { modelStatus, classify, classifyRules } from './model.js';
 import { stationArt, serviceIcon, tabIcon, heroBand, compass, uiIcon, PAL } from './art.js';
-import { loadNotes, addNote, updateNote, deleteNote, sortNotes, noteDate, exportText } from './notebook.js';
+import { loadNotes, addNote, updateNote, deleteNote, sortNotes, noteDate, exportText, setNotesScope } from './notebook.js';
+import * as SS from './session.js';
 import { answerQuestion, FAQ } from './ask.js';
 /* ============================================================
    ⚙️ رابط بوت الذكاء الاصطناعي — المكان الوحيد اللي بتتغير فيه
@@ -53,6 +54,10 @@ const surveyedCount=()=>Object.values(STOPS).filter(s=>s.surveyed).length;
 
 /* ---------- state ---------- */
 const defProfile={needs:['vision'],duration:120,age:'senior',bg:'heritage',prefs:{shade:true,quiet:false,wc:true,companion:true},signals:{speed:'بطيئة',stops:3,backtracks:1,dwell:'طويلة'},overrides:{...NOOV},feedback:'none'};
+/* بداية نظيفة لكل زائر: مفيش احتياجات ولا تفضيلات ولا إشارات سلوكية مفترضة،
+   عشان بيانات الزيارة الميدانية متتلوثش بإجابات العرض التجريبي. */
+const blankProfile=()=>({needs:[],duration:120,age:'adult',bg:'general',prefs:{shade:false,quiet:false,wc:false,companion:false},signals:{speed:'متوسطة',stops:0,backtracks:0,dwell:'قصيرة'},overrides:{...NOOV},feedback:'none'});
+let signalsSeen=false;   /* اتقاست إشارات من الـGPS فعلًا؟ */
 let P=store.get('montazah.profile.v1',defProfile);
 const saveP=()=>store.set('montazah.profile.v1',P);
 (function(){try{const q=new URLSearchParams(location.search);if(q.get('edit')==='omnia'){store.set('montazah.admin',true);history.replaceState(null,'',location.pathname+'#edit')}}catch(e){}})();
@@ -60,9 +65,16 @@ const isAdmin=()=>store.get('montazah.admin',false)===true;
 let tab=location.hash.slice(1)||'visit';
 if(tab==='edit'&&!isAdmin())tab='visit';
 let openStop=null,scKey=null,speak=store.get('montazah.speak',true);
+
+/* ---------- الجلسات: كل زائر في جلسة منفصلة ---------- */
+let sessions=SS.loadSessions();      /* زيارات منتهية */
+let S=SS.loadActive();               /* الزيارة الشغالة */
+let screen=S?(S.wizStep!=null?'wizard':'resume'):'start';   /* البداية / المتابعة / أسئلة الملف */
+const saveActive=()=>{if(S)SS.saveActive(S)};
 const live={on:false,pos:null,acc:null,msg:'',arrived:[],current:null,log:[],watch:null,sim:false,simStep:-1,near:null,samples:[],inside:null};
 
 /* ---------- الدفتر والأسئلة ---------- */
+setNotesScope(S?S.id:'none');
 let notes=loadNotes();
 let noteSt=store.get('montazah.noteSt',null);
 let noteDraft='';
@@ -109,12 +121,13 @@ function onPosition(pos){
   live.samples.push({t:now,...pos});if(live.samples.length>40)live.samples.shift();
   if(live.samples.length>=4){
     const a=live.samples[0],b=live.samples[live.samples.length-1],dt=(b.t-a.t)/1000;
-    if(dt>8){const v=hav(a,b)/dt;live.speedMs=v;P.signals.speed=v<0.8?'بطيئة':v>1.4?'سريعة':'متوسطة'}
+    if(dt>8){const v=hav(a,b)/dt;live.speedMs=v;P.signals.speed=v<0.8?'بطيئة':v>1.4?'سريعة':'متوسطة';signalsSeen=true}
   }
   best.list.forEach((st,i)=>{
     const d=hav(pos,st),inR=d<=st.radius;
     if(inR&&!live.arrived.includes(st.name)){
       live.arrived.push(st.name);live.current=i;
+      if(S){SS.markVisit(S,st.name);SS.saveActive(S);updateAdapt();}
       const lines=assistLines(st,c,best.list[i+1]);
       live.log.push({stop:st.name,lines});
       if(navigator.vibrate)navigator.vibrate([200,100,200]);
@@ -122,7 +135,7 @@ function onPosition(pos){
       live.inside={name:st.name,t:now};
     }
   });
-  if(live.inside){const st=Object.values(STOPS).find(s=>s.name===live.inside.name);if(st&&hav(pos,st)>st.radius*2){const sec=(now-live.inside.t)/1000;P.signals.dwell=sec>120?'طويلة':'قصيرة';live.inside=null;saveP()}}
+  if(live.inside){const st=Object.values(STOPS).find(s=>s.name===live.inside.name);if(st&&hav(pos,st)>st.radius*2){const sec=(now-live.inside.t)/1000;P.signals.dwell=sec>120?'طويلة':'قصيرة';signalsSeen=true;live.inside=null;saveP()}}
   render();
 }
 function startLive(){
@@ -255,6 +268,61 @@ function modelLine() {
 }
 function needNames(list) { return list && list.length ? list.map((n) => NEED_LABEL[n]).join('، ') : 'لا شيء'; }
 
+/* ٣ أسئلة في الآخر بكلام الزائر */
+let ansMsg='';
+function answersCard(){
+  const a=(S&&S.answers)||{};
+  return `<section class="card">
+    <h2>٣ أسئلة في الآخر</h2>
+    <p class="muted">اكتب بكلامك إنت. الإجابات بتروح لصاحبة الدراسة بس، ومش بتظهر لحد تاني.</p>
+    <label for="ansQ1">ليه اخترت الاحتياجات والمسار دول؟</label>
+    <textarea id="ansQ1" data-ans="q1" placeholder="سطر أو اتنين">${esc(a.q1||'')}</textarea>
+    <label for="ansQ2">إيه اللي كان مش واضح أو صعب؟</label>
+    <textarea id="ansQ2" data-ans="q2">${esc(a.q2||'')}</textarea>
+    <label for="ansQ3">هتستخدم التطبيق تاني؟ وليه؟</label>
+    <textarea id="ansQ3" data-ans="q3">${esc(a.q3||'')}</textarea>
+    <div class="chips"><button class="primary" type="button" data-act="saveAnswers">${uiIcon('check')}حفظ الإجابات</button></div>
+    ${ansMsg?`<div class="banner ok">${esc(ansMsg)}</div>`:''}
+  </section>`;
+}
+
+/* أسئلة الملف كاملة (تظهر بس لما مفيش زيارة شغالة) */
+function profileCard() {
+  const kid = P.age === 'child';
+  return `  <section class="card">
+    <h2>${kid ? 'احكيلنا عنك' : 'من أنت وماذا تحتاج؟'}</h2>
+    <p class="muted">لا يُطلب اسم ولا تشخيص. ملفك يُحفظ على جهازك فقط.</p>
+    <label>الاحتياجات</label>
+    <div class="chips">${NEEDS.map((n) => chip(n.label, P.needs.includes(n.id), 'need:' + n.id)).join('')}</div>
+    <label>الفئة العمرية</label>
+    <div class="chips">${AGES.map((a) => chip(a.label, P.age === a.value, 'age:' + a.value)).join('')}</div>
+    <label>الخلفية</label>
+    <div class="chips">${BGS.map((a) => chip(a.label, P.bg === a.value, 'bg:' + a.value)).join('')}</div>
+    <label>مدة الزيارة</label>
+    <div class="chips">${[[60, 'ساعة'], [120, 'ساعتان'], [240, 'نصف يوم']].map(([v, l]) => chip(l, P.duration === v, 'dur:' + v)).join('')}</div>
+    <label>تفضيلات</label>
+    <div class="chips">${chip('ظل أكثر', P.prefs.shade, 'pref:shade')}${chip('هدوء أكثر', P.prefs.quiet, 'pref:quiet')}${chip('قريب من دورة مياه', P.prefs.wc, 'pref:wc')}${chip('معي مرافق', P.prefs.companion, 'pref:companion')}</div>
+  </section>
+`;
+}
+
+/* ملخص ملف الزائر بعد ما يخلص الأسئلة: قراءة بس، والتعديل من زرار واحد */
+function profileSummaryCard() {
+  const needs = P.needs.length ? P.needs.map((n) => NEED_LABEL[n]).join('، ') : 'مفيش احتياجات خاصة';
+  const prefs = PREF_LABEL.filter(([k]) => P.prefs[k]).map(([, l]) => l);
+  return `<section class="card">
+    <h2>ملفك</h2>
+    <ul class="catrows">
+      <li><span>الاحتياجات</span><b>${esc(needs)}</b></li>
+      <li><span>العمر</span><b>${esc(AGE_LABEL[P.age])}</b></li>
+      <li><span>الخلفية</span><b>${esc(BG_LABEL[P.bg])}</b></li>
+      <li><span>الوقت</span><b>${esc(DUR_LABEL[P.duration] || P.duration + ' دقيقة')}</b></li>
+      ${prefs.length ? `<li><span>تفضيلات</span><b>${esc(prefs.join('، '))}</b></li>` : ''}
+    </ul>
+    <div class="chips"><button class="sm" type="button" data-act="wizRestart">تعديل إجاباتي</button></div>
+  </section>`;
+}
+
 /* ---------- الزيارة ---------- */
 function viewVisit() {
   const c = ctx(), res = compute(c), kid = P.age === 'child';
@@ -275,20 +343,8 @@ function viewVisit() {
 
   <div class="note">${surveyedCount() === 0 ? SRC_NOTE : `${surveyedCount()} من ${Object.keys(STOPS).length} محطات لها إحداثيات مرصودة ميدانيًا. ${SRC_NOTE_SHORT}`}</div>
 
-  <section class="card">
-    <h2>${kid ? 'احكيلنا عنك' : 'من أنت وماذا تحتاج؟'}</h2>
-    <p class="muted">لا يُطلب اسم ولا تشخيص. ملفك يُحفظ على جهازك فقط.</p>
-    <label>الاحتياجات</label>
-    <div class="chips">${NEEDS.map((n) => chip(n.label, P.needs.includes(n.id), 'need:' + n.id)).join('')}</div>
-    <label>الفئة العمرية</label>
-    <div class="chips">${AGES.map((a) => chip(a.label, P.age === a.value, 'age:' + a.value)).join('')}</div>
-    <label>الخلفية</label>
-    <div class="chips">${BGS.map((a) => chip(a.label, P.bg === a.value, 'bg:' + a.value)).join('')}</div>
-    <label>مدة الزيارة</label>
-    <div class="chips">${[[60, 'ساعة'], [120, 'ساعتان'], [240, 'نصف يوم']].map(([v, l]) => chip(l, P.duration === v, 'dur:' + v)).join('')}</div>
-    <label>تفضيلات</label>
-    <div class="chips">${chip('ظل أكثر', P.prefs.shade, 'pref:shade')}${chip('هدوء أكثر', P.prefs.quiet, 'pref:quiet')}${chip('قريب من دورة مياه', P.prefs.wc, 'pref:wc')}${chip('معي مرافق', P.prefs.companion, 'pref:companion')}</div>
-  </section>
+  ${S ? profileSummaryCard() : profileCard()}
+
 
   <details class="card">
     <summary>تحليل الوحدات السلوكية</summary>
@@ -330,6 +386,8 @@ function viewVisit() {
     ${P.feedback !== 'none' && best ? `<p>المسار الموصى به للزيارة القادمة: <b>${esc(best.name)}</b></p>` : ''}
   </section>
 
+  ${S ? answersCard() : ''}
+
   <section class="card">
     <h2>قرارك الأخير</h2>
     <div class="chips">${[['shorter', 'مسار أقصر'], ['shade', 'ظل أكثر'], ['quiet', 'هدوء أكثر'], ['rest', 'نقاط راحة أكثر']].map(([k, l]) => chip(l, P.overrides[k], 'ov:' + k)).join('')}</div>
@@ -352,12 +410,15 @@ function viewLive() {
   const nxt = nextIdx >= 0 ? best.list[nextIdx] : null;
   const target = cur || nxt || best.list[0];
   const targetIdx = best.list.indexOf(target);
+  const adapt = S ? { ...computeAdapt(), note: (S.adapt && S.adapt.note) || '' } : { note: '' };
   return `<header class="hero">
     <span class="kicker">الجولة</span>
     <h1>${esc(best.name)}</h1>
     <p class="sub">${live.on ? 'التتبع شغال' : 'التتبع متوقف'} • ${best.min} دقيقة (تقديري)</p>
     ${heroBand()}
   </header>
+
+  ${adapt.note ? `<div class="banner ok"><b>التطبيق عدّل نفسه</b>${esc(adapt.note)}<div class="chips"><button class="sm" type="button" data-act="dismissAdapt">تمام</button></div></div>` : ''}
 
   <section class="card">
     <div class="ringwrap">
@@ -380,19 +441,26 @@ function viewLive() {
     ${ARTW(target.key)}
     <h3 style="margin-top:10px">${esc(target.name)}</h3>
     <p class="muted">${esc(target.note)} • ${minText(target.min)}</p>
-    ${assistHtml(target, c, best.list[targetIdx + 1], 4)}
+    ${assistBlock(target, c, best.list[targetIdx + 1], adapt)}
     <div class="chips">
-      <button type="button" data-act="speak:${esc(target.name)}">${uiIcon('speaker')}اسمع</button>
+      ${adapt.skip ? '' : `<button type="button" data-act="speak:${esc(target.name)}">${uiIcon('speaker')}اسمع</button>`}
       <a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${(best.list[targetIdx + 1] || target).lat},${(best.list[targetIdx + 1] || target).lng}&travelmode=walking">${uiIcon('compass')}الاتجاهات</a>
       <button type="button" data-act="open:${esc(target.name)}">تفاصيل</button>
     </div>
   </section>
+
+  ${adapt.linger ? `<div class="banner"><b>الوقت بيعدي</b>باقي ${best.list.filter((st) => !visited.has(st.name)).length} محطة. لو حابب تقصّر، اضغط الزرار ده.</div>
+  <div class="chips"><button type="button" data-act="shorten">${uiIcon('walk')}قصّر المسار</button></div>` : ''}
+
+  ${adapt.wander ? nearbyCard(best) : ''}
 
   <section class="card">
     <h2>موقعك على المسار</h2>
     ${mapSvg(best, pos || null, { compact: true })}
     ${MAP_LEGEND}
   </section>
+
+  ${S?visitLogCard():''}
 
   ${stationSheet()}
 
@@ -583,6 +651,7 @@ function viewNotes(){
     ${heroBand()}
   </header>
 
+  ${S?'':'<div class="note">مفيش زيارة شغالة دلوقتي، فالملاحظات مش هتتحفظ. ابدأ زيارة من تبويب «تحرير».</div>'}
   <section class="card">
     <h2>ملاحظة جديدة</h2>
     <p class="muted">${currentStationName()?`أنت دلوقتي عند: <b>${esc(currentStationName())}</b>.`:'اختار المحطة اللي بتكتب عنها من القايمة.'}</p>
@@ -595,7 +664,7 @@ function viewNotes(){
       ${noteDraft?`<button type="button" data-act="noteClear">مسح المكتوب</button>`:''}
     </div>
     ${noteMsg?`<div class="banner ok">${esc(noteMsg)}</div>`:''}
-    <p class="src">الملاحظات بتتحفظ على جهازك بس، ومش بتتبعت لحد.</p>
+    <p class="src">الملاحظات بتتحفظ على جهازك بس، ومش بتتبعت لحد. وكل زائر له دفتر لوحده، فملاحظات زائر ما بتظهرش عند اللي بعده.</p>
   </section>
 
   <section class="card">
@@ -675,6 +744,7 @@ function viewEdit() {
   const keys = Object.keys(STOPS);
   return `<header class="hero"><span class="kicker">تحرير</span><h1>المحطات والخدمات</h1><p class="sub">للرصد الميداني: قف في المحطة واضغط «استخدم موقعي الحالي».</p>${heroBand()}</header>
   <div class="note">التعديلات تُحفظ على هذا الجهاز. استخدم «تصدير» لحفظ نسخة.</div>
+  ${adminSessionsCard()}
   ${keys.map((k) => {
     const s = STOPS[k];
     return `<details class="card"><summary><b class="sname">${esc(s.name)}</b><span class="tag">${s.surveyed ? uiIcon('check') + 'مرصودة' : 'مؤقتة · مخطط 2014'}</span></summary>
@@ -702,9 +772,382 @@ function viewEdit() {
   <textarea id="io" placeholder="هنا يظهر نص التصدير، أو الصق نصًا للاستيراد"></textarea></section>`;
 }
 
+/* ---------- الجلسات: البداية والمتابعة والتصدير ---------- */
+const SURVEY_LABEL={good:'كانت مناسبة',tiring:'كانت متعبة',noisy:'كانت مزعجة أو مزدحمة',none:'بدون إجابة'};
+const OV_LABEL=[['shorter','مسار أقصر'],['shade','ظل أكثر'],['quiet','هدوء أكثر'],['rest','نقاط راحة أكثر']];
+let csvMsg='';
+
+function profileSnap(){
+  return {needs:[...P.needs],duration:P.duration,age:P.age,bg:P.bg,prefs:{...P.prefs},overrides:{...P.overrides},signals:{...P.signals},feedback:P.feedback};
+}
+/* تثبيت بيانات الزيارة الحالية في الجلسة (من غير ما تقفلها) */
+function capture(){
+  if(!S)return;
+  S.profile=profileSnap();
+  const c=ctx(),best=compute(c).best;
+  const added=(c.modelAdded||[]).filter((n)=>!P.needs.includes(n));
+  S.added=added;
+  const base=P.needs.map((n)=>NEED_LABEL[n]||n);
+  const bits=[base.length?base.join('، '):'بدون احتياج معلن'];
+  if(added.length)bits.push('أضافها الموديل: '+added.map((n)=>NEED_LABEL[n]||n).join('، '));
+  bits.push(AGE_LABEL[P.age]||'');
+  bits.push(BG_LABEL[P.bg]||'');
+  S.category=bits.filter(Boolean).join(' — ');
+  S.route=best?best.name:'';
+  S.notes=notes.map((n)=>({name:n.name,text:n.text,t:n.t}));
+  S.survey=P.feedback||'none';
+  S.measured=signalsSeen;
+  S.behaviour=behaviourOf(S,best);
+}
+/* ---------- التخصيص أثناء الجولة: التطبيق يقرأ السلوك ويعدّل نفسه ---------- */
+const ADAPT_LABEL={fast:'قصّر الشرح',skip:'عرض الصوت بدل النص',wander:'عرض المحطات القريبة',linger:'عرض تقصير المسار'};
+function computeAdapt(){
+  const out={fast:false,skip:false,wander:false,linger:false};
+  if(!S)return out;
+  const best=compute(ctx()).best;
+  if(!best)return out;
+  const list=best.list.map((st)=>st.name);
+  const per=SS.stationMinutes(S,Date.now());
+  const closed=per.filter((v,i)=>i<per.length-1||((S.visits||[])[i]&&S.visits[i].t1));
+  const visited=[...new Set((S.visits||[]).map((v)=>v.name))];
+  const opened=[...new Set((S.opens||[]).map((o)=>o.name))];
+  const audio=(S.audio||[]).length;
+  if(visited.length<2)return out;
+  if(closed.length>=2&&best.min>0&&list.length){
+    const avg=closed.reduce((a,b)=>a+b.sec,0)/60/closed.length;
+    const ratio=avg/(best.min/list.length);
+    if(ratio<0.7)out.fast=true;
+    if(ratio>1.4)out.linger=true;
+  }
+  if(opened.length===0&&audio===0)out.skip=true;
+  const outside=opened.filter((n)=>!list.includes(n)).length;
+  if(outside>0||(S.backtracks||0)>=2)out.wander=true;
+  return out;
+}
+function updateAdapt(){
+  if(!S)return;
+  const next=computeAdapt(),prev=S.adapt||{};
+  const notes={
+    skip:'حطيتلك زرار الصوت، عشان تسمع الشرح بدل ما تقرا.',
+    fast:'قصّرتلك الشرح عشان بتحب تمشي بسرعة.',
+    wander:'وريتك المحطات القريبة منك عشان تختار اللي يعجبك.',
+    linger:'فيه زرار تحت تقصّر بيه باقي المسار لو الوقت ضيق.'
+  };
+  let note=prev.note||'';
+  const ever={...(S.adaptEver||{})};
+  ['fast','skip','wander','linger'].forEach((k)=>{if(next[k]){if(!prev[k])note=notes[k];ever[k]=true}});
+  S.adapt={...next,note};
+  S.adaptEver=ever;
+  SS.saveActive(S);
+}
+
+/* صياغة عربية سليمة للأعداد */
+const stWord=(n)=>n===1?'محطة واحدة':n===2?'محطتين':(n<=10?n+' محطات':n+' محطة');
+const timeWord=(n)=>n===1?'مرة واحدة':n===2?'مرتين':(n<=10?n+' مرات':n+' مرة');
+
+/* وصف سلوك الزائر بكلام عادي من اللي عمله في التطبيق */
+function behaviourOf(sess, route){
+  const list = route ? route.list.map((st) => st.name) : [];
+  const visits = sess.visits || [];
+  const per = SS.stationMinutes(sess, sess.end || Date.now());
+  const closed = per.filter((v, i) => i < per.length - 1 || ((sess.visits || [])[i] && sess.visits[i].t1));
+  const visited = [...new Set(visits.map((v) => v.name))];
+  const opened = [...new Set((sess.opens || []).map((o) => o.name))];
+  const audio = (sess.audio || []).length;
+  const backs = sess.backtracks || 0;
+  const finished = list.length > 0 && list.every((n) => visited.includes(n));
+  const stoppedAt = finished ? '' : (visited.length ? visited[visited.length - 1] : '');
+  const totalMin = Math.round(per.reduce((a, b) => a + b.sec, 0) / 60);
+  const avg = closed.length ? Math.round((closed.reduce((a, b) => a + b.sec, 0) / 60 / closed.length) * 10) / 10 : null;
+  let pace = 'مش مقاسة';
+  if (avg != null && route && list.length && route.min > 0) {
+    const ratio = avg / (route.min / list.length);
+    pace = ratio < 0.7 ? 'سريعة' : ratio > 1.4 ? 'بطيئة' : 'معتادة';
+  }
+  let style = 'مش مقاس';
+  if (opened.length || visits.length) {
+    const outside = opened.filter((n) => !list.includes(n)).length;
+    style = (outside > 0 || backs >= 2) ? 'مستكشف' : 'ماشي على الخط';
+  }
+  let reading = 'مش مقاس';
+  if (visited.length) {
+    if (opened.length === 0) reading = 'بيتخطى التفاصيل';
+    else if (opened.length >= Math.ceil(visited.length / 2)) reading = 'بيقرا التفاصيل';
+    else reading = 'بيقرا شوية';
+  }
+  const ever = sess.adaptEver || {};
+  const adjust = Object.keys(ADAPT_LABEL).filter((k) => ever[k]).map((k) => ADAPT_LABEL[k]);
+  const out = { text: '', pace, style, reading, finished, stoppedAt, totalMin, opened: opened.join(' ← '), openedCount: opened.length, audio, backs, avg, adjust: adjust.join('، ') };
+  if (!visits.length && !opened.length && !audio) {
+    out.text = 'مفيش سلوك متسجل في الزيارة دي.';
+    return out;
+  }
+  const bits = [];
+  if (visited.length) bits.push('زار ' + stWord(visited.length) + (list.length ? ' من ' + list.length : ''));
+  if (avg != null) bits.push('قعد في المتوسط ' + (avg < 0.1 ? 'أقل من دقيقة' : avg + ' دقيقة') + ' في المحطة (' + (pace === 'سريعة' ? 'أسرع من التقدير' : pace === 'بطيئة' ? 'أبطأ من التقدير' : 'زي التقدير') + ')');
+  bits.push(opened.length ? 'فتح تفاصيل ' + stWord(opened.length) : 'مفتحش تفاصيل أي محطة');
+  if (audio) bits.push('سمع الصوت ' + timeWord(audio));
+  if (backs) bits.push('رجع لورا ' + timeWord(backs));
+  out.text = bits.join('، ') + (finished ? '، وكمّل المسار كله.' : (stoppedAt ? '، ووقف عند ' + stoppedAt + '.' : '.'));
+  if (adjust.length) out.text += ' التطبيق عدّل نفسه في النص: ' + adjust.join('، ') + '.';
+  return out;
+}
+function resetLiveState(){
+  if(live.watch!=null){try{navigator.geolocation.clearWatch(live.watch)}catch(e){}}
+  live.on=false;live.watch=null;live.pos=null;live.acc=null;live.msg='';live.arrived=[];live.current=null;
+  live.log=[];live.sim=false;live.simStep=-1;live.near=null;live.samples=[];live.inside=null;
+}
+function startSession(num){
+  S=SS.newSession(num);
+  SS.saveActive(S);
+  setNotesScope(S.id);
+  P=blankProfile();signalsSeen=false;saveP();
+  notes=[];noteSt=null;noteDraft='';noteEdit=null;noteMsg='';
+  askDraft='';askRes=null;askAI=null;askNote='';askBusy=false;askSeq++;
+  openStop=null;scKey=null;csvMsg='';ansMsg='';
+  resetLiveState();
+  try{store.set('montazah.noteSt',null)}catch(e){}
+  screen='wizard';tab='visit';history.replaceState(null,'','#visit');
+  render();window.scrollTo(0,0);
+}
+function resumeSession(){screen=null;render();window.scrollTo(0,0)}
+function endSession(){
+  if(!S)return;
+  capture();
+  S.end=Date.now();
+  sessions=SS.saveSessions([...sessions,S]);
+  SS.clearActive();S=null;
+  setNotesScope('none');notes=[];noteSt=null;noteDraft='';noteEdit=null;
+  resetLiveState();
+  screen='start';render();window.scrollTo(0,0);
+}
+function sessionScreen(){
+  if(screen==='resume'&&S){
+    const when=SS.arDigits(SS.clock(S.start));
+    const n=SS.arDigits(S.num);
+    return `<div class="sesswrap">
+      <div class="sesscard">
+        <span class="kicker">زيارة شغالة</span>
+        <h1>الزائر رقم ${n}</h1>
+        <p class="muted">بدأت الساعة ${when}. تقدر تكمّل نفس الزيارة، أو تبدأ زيارة جديدة لو الزائر ده خلص.</p>
+        <button class="primary wide" type="button" data-act="resumeSession">${uiIcon('play')}كمّل نفس الزيارة</button>
+        <button class="wide" type="button" data-act="newSessionFromResume">ابدأ زيارة جديدة</button>
+        <p class="src">لو بدأت زيارة جديدة، الزيارة الحالية هتتقفل وتتحفظ لوحدها في ملف الزيارات.</p>
+      </div>
+    </div>`;
+  }
+  const next=SS.nextNumber(sessions,S);
+  return `<div class="sesswrap">
+    <div class="sesscard">
+      <span class="kicker">بداية زيارة</span>
+      <h1>الزائر رقم كم؟</h1>
+      <p class="muted">اكتب رقم الزائر، وبعدين اضغط ابدأ. كل زائر بيتحفظ في جلسة لوحده، ومفيش بيانات بتتنقل من زائر للي بعده.</p>
+      <input id="sessNum" data-sessnum type="number" inputmode="numeric" min="1" step="1" value="${next}" autocomplete="off" aria-label="رقم الزائر">
+      <button class="primary wide" type="button" data-act="startSession">${uiIcon('check')}ابدأ زيارة الزائر رقم <span data-sesslabel>${SS.arDigits(next)}</span></button>
+      <p class="src">لو سيبتي الرقم زي ما هو، هنكمّل من آخر رقم لوحدنا.</p>
+      ${isAdmin()?`<button class="ghost wide" type="button" data-act="skipSession">تحرير وتصدير من غير زيارة جديدة</button>`:''}
+    </div>
+  </div>`;
+}
+/* الشرح حسب اللي التطبيق لاحظه: اللي بيتخطى النص يلاقي الصوت الأول، واللي بيمشي بسرعة يلاقي كلام أقل */
+function assistBlock(st, c, next, adapt) {
+  const lines = assistLines(st, c, next);
+  if (adapt && adapt.skip) {
+    return `<div class="chips"><button class="primary" type="button" data-act="speak:${esc(st.name)}">${uiIcon('speaker')}اسمع الشرح</button></div>
+      <details><summary>الشرح المكتوب</summary>${assistHtml(st, c, next, adapt.fast ? 2 : 4)}</details>`;
+  }
+  return assistHtml(st, c, next, adapt && adapt.fast ? 2 : 4);
+}
+function nearbyCard(best) {
+  const visited = [...new Set(((S && S.visits) || []).map((v) => v.name))];
+  const anchorName = visited.length ? visited[visited.length - 1] : best.list[0].name;
+  const anchor = byName(anchorName);
+  if (!anchor) return '';
+  const inRoute = new Set(best.list.map((st) => st.name));
+  const near = Object.values(STOPS).filter((st) => !inRoute.has(st.name))
+    .map((st) => ({ st, d: Math.round(hav(anchor, st)) }))
+    .sort((a, b) => a.d - b.d).slice(0, 3);
+  if (!near.length) return '';
+  return `<section class="card"><h2>محطات قريبة منك</h2>
+    <p class="muted">إنت عند ${esc(anchorName)}. دي أقرب محطات مش على مسارك، لو حابب تخرج عنه.</p>
+    <div class="tiles">${near.map(({ st, d }) => `<button class="tile" type="button" data-act="open:${esc(st.name)}"><b>${esc(st.name)}</b><span>${d} متر (من المخطط)</span></button>`).join('')}</div>
+    <p class="src">المسافات من إحداثيات المخطط، غير مرصودة ميدانيًا.</p>
+  </section>`;
+}
+function nextStationToMark(){
+  const best=compute(ctx()).best;
+  if(!best)return null;
+  return best.list.find((st)=>!live.arrived.includes(st.name))||null;
+}
+/* ---------- أسئلة الملف: سؤال في كل صفحة ---------- */
+const DUR_LABEL={60:'ساعة',120:'ساعتين',240:'نصف يوم'};
+const PREF_LABEL=[['shade','ظل أكثر'],['quiet','هدوء أكثر'],['wc','قريب من دورة مياه'],['companion','معي مرافق']];
+const WIZ=[
+  {id:'needs',q:'محتاج إيه في الحديقة؟',hint:'تقدر تختار أكتر من حاجة. لو مفيش حاجة، اضغط «التالي».',multi:true,
+   options:()=>NEEDS.map((n)=>({v:n.id,label:n.label}))},
+  {id:'age',q:'حضرتك في أي سن؟',multi:false,
+   options:()=>AGES.map((a)=>({v:a.value,label:a.label}))},
+  {id:'bg',q:'إيه أقرب حاجة ليك؟',multi:false,
+   options:()=>BGS.map((a)=>({v:a.value,label:a.label}))},
+  {id:'dur',q:'هتقعد في الحديقة قد إيه؟',multi:false,
+   options:()=>[[60,'ساعة'],[120,'ساعتين'],[240,'نصف يوم']].map(([v,l])=>({v:String(v),label:l}))},
+  {id:'prefs',q:'تحب نراعي إيه في الطريق؟',hint:'تقدر تختار أكتر من حاجة، أو تضغط «التالي».',multi:true,
+   options:()=>PREF_LABEL.map(([v,l])=>({v,label:l}))}
+];
+function wizSelected(step,v){
+  if(step.id==='needs')return P.needs.includes(v);
+  if(step.id==='prefs')return !!P.prefs[v];
+  if(step.id==='age')return P.age===v;
+  if(step.id==='bg')return P.bg===v;
+  if(step.id==='dur')return String(P.duration)===String(v);
+  return false;
+}
+function wizardHtml(){
+  const i=S.wizStep==null?0:S.wizStep;
+  if(i>=WIZ.length)return categoryHtml();
+  const st=WIZ[i];
+  return `<div class="wizwrap">
+    <div class="sesscard">
+      <div class="wizbar" aria-hidden="true">${WIZ.map((x,k)=>`<i class="${k<=i?'on':''}"></i>`).join('')}</div>
+      <span class="kicker">سؤال ${SS.arDigits(i+1)} من ${SS.arDigits(WIZ.length)}</span>
+      <h1 class="wizq">${esc(st.q)}</h1>
+      ${st.hint?`<p class="wizhint">${esc(st.hint)}</p>`:''}
+      <div class="wizopts">
+        ${st.options().map((o)=>`<button type="button" data-act="wiz:${esc(o.v)}" aria-pressed="${wizSelected(st,o.v)}">${o.icon?`<span class="wemoji">${o.icon}</span>`:''}<span>${esc(o.label)}</span></button>`).join('')}
+      </div>
+      <div class="wizfoot">
+        ${i>0?`<button class="ghost" type="button" data-act="wizBack">رجوع</button>`:(S.wizDone?`<button class="ghost" type="button" data-act="wizCancel">إلغاء</button>`:'')}
+        ${st.multi?`<button class="primary" type="button" data-act="wizNext">التالي</button>`:''}
+      </div>
+    </div>
+  </div>`;
+}
+function uiInfo(){
+  if(P.age==='child')return {name:'واجهة الأطفال',note:'محتوى أبسط وألوان مبهجة وخط أكبر.'};
+  if(P.age==='senior'||P.needs.includes('vision'))return {name:'واجهة بخط كبير',note:'خط أكبر وأزرار أكبر، عشان تكون أوضح.'+(P.needs.includes('vision')?' وفيها قراءة صوتية.':'')};
+  return {name:'الواجهة العادية',note:'محتوى واضح بخط مريح.'};
+}
+function categoryHtml(){
+  const ui=uiInfo();
+  const needTxt=P.needs.length?P.needs.map((n)=>NEED_LABEL[n]).join('، '):'مفيش احتياجات خاصة';
+  return `<div class="wizwrap">
+    <div class="sesscard">
+      <div class="wizbar" aria-hidden="true">${WIZ.map(()=>'<i class="on"></i>').join('')}</div>
+      <span class="kicker">التصنيف</span>
+      <h1>واجهتك جاهزة</h1>
+      <p class="catline">${esc(ui.name)}</p>
+      <p class="muted">${esc(ui.note)}</p>
+      <p class="src">إنت في الفئة دي: ${esc(needTxt)} — ${esc(AGE_LABEL[P.age])}.</p>
+      <button class="primary wide" type="button" data-act="wizDone">${uiIcon('play')}افتح واجهتي</button>
+      <div class="wizfoot"><button class="ghost" type="button" data-act="wizBack">رجوع</button></div>
+    </div>
+  </div>`;
+}
+function wizNext(){
+  if(!S)return;
+  S.wizStep=(S.wizStep==null?0:S.wizStep)+1;
+  SS.saveActive(S);
+  render();window.scrollTo(0,0);
+}
+
+function visitLogCard(){
+  const list=SS.stationMinutes(S,Date.now());
+  const total=Math.round(list.reduce((a,b)=>a+b.sec,0)/60);
+  const nxt=nextStationToMark();
+  return `<section class="card">
+    <h2>سجل الزيارة</h2>
+    <p class="muted">كل محطة بتتسجل بوقتها لما تضغط الزرار ده، أو لوحدها مع التتبع.</p>
+    ${nxt?`<div class="chips"><button class="primary wide" type="button" data-act="hereNow">${uiIcon('pin')}وصلت: ${esc(nxt.name)}</button></div>`
+      :'<p class="muted">كل محطات المسار اتسجلت.</p>'}
+    ${list.length?`<ul class="vlist">${list.map((v)=>`<li><b>${esc(v.name)}</b><span class="vt">${SS.arDigits(SS.clock(v.t0))} • ${v.sec<60?'أقل من دقيقة':SS.arDigits(SS.mins(v.sec))+' دقيقة'}</span></li>`).join('')}</ul>
+      <p class="muted">إجمالي الوقت في المحطات: ${SS.arDigits(total)} دقيقة.</p>
+      <div class="chips"><button class="sm" type="button" data-act="undoVisit">مسح آخر تسجيل</button></div>`
+      :'<p class="muted">لسه مفيش محطات متسجلة في الزيارة دي.</p>'}
+  </section>`;
+}
+function adminSessionsCard(){
+  const all=[...sessions,...(S?[S]:[])];
+  const rows=all.map((x)=>`<tr><td>${SS.arDigits(x.num)}</td><td>${SS.arDigits(SS.clock(x.start))}</td><td>${x.end?SS.arDigits(SS.clock(x.end)):'شغالة'}</td><td>${SS.arDigits((x.visits||[]).length)}</td></tr>`).join('');
+  return `<section class="card">
+    <h2>بيانات الزيارات</h2>
+    <p class="muted">كل زائر في صف لوحده. الملف اللي هينزل بيفتح في إكسل، والعربي فيه سليم.</p>
+    <div class="chips"><button class="primary wide" type="button" data-act="exportCsv">${uiIcon('download')}تنزيل ملف الزيارات (${SS.arDigits(all.length)})</button></div>
+    ${csvMsg?`<div class="banner ok">${esc(csvMsg)}</div>`:''}
+    ${S?`<p>الزيارة الشغالة: الزائر رقم <b>${SS.arDigits(S.num)}</b>، بدأت ${SS.arDigits(SS.clock(S.start))}.</p>
+      <div class="chips"><button type="button" data-act="endSession">إنهاء الزيارة والانتقال للزائر اللي بعده</button></div>`
+      :`<p class="muted">مفيش زيارة شغالة دلوقتي.</p>
+      <div class="chips"><button class="primary" type="button" data-act="newVisit">ابدأ زيارة زائر جديد</button></div>`}
+    ${all.length?`<table class="tbl"><thead><tr><th>الزائر</th><th>بدأت</th><th>انتهت</th><th>محطات</th></tr></thead><tbody>${rows}</tbody></table>
+      <details><summary>الوصف السلوكي لكل زائر</summary><ul class="behlist">${all.map((x)=>{const b=x.behaviour||behaviourOf(x,x===S?compute(ctx()).best:null);return `<li><b>زائر ${SS.arDigits(x.num)}:</b> ${esc(b.text)}</li>`}).join('')}</ul></details>
+      <div class="chips"><button class="sm warn" type="button" data-act="wipeSessions">مسح كل الزيارات المحفوظة</button></div>`:''}
+    <p class="src">الملف بيتنزل على الجهاز باسم فيه تاريخ اليوم، وبيفتح على طول في إكسل.</p>
+  </section>`;
+}
+function exportCsv(){
+  if(S)capture();
+  const all=[...sessions,...(S?[S]:[])].sort((a,b)=>(a.num-b.num)||(a.start-b.start));
+  if(!all.length){csvMsg='';alert('لسه مفيش زيارات متسجلة.');return}
+  const now=Date.now();
+  const rows=all.map((x)=>{
+    const p=x.profile||{};
+    const list=SS.stationMinutes(x,x.end||now);
+    const totalMin=Math.round(list.reduce((a,b)=>a+b.sec,0)/60);
+    const prefs=[];
+    if(p.prefs){if(p.prefs.shade)prefs.push('ظل أكثر');if(p.prefs.quiet)prefs.push('هدوء أكثر');if(p.prefs.wc)prefs.push('قريب من دورة مياه');if(p.prefs.companion)prefs.push('معي مرافق')}
+    const ov=[];
+    if(p.overrides)OV_LABEL.forEach(([k,l])=>{if(p.overrides[k])ov.push(l)});
+    const sig=x.measured&&p.signals?`سرعة ${p.signals.speed}، توقفات ${p.signals.stops}، رجوع عن المسار ${p.signals.backtracks}، بقاء ${p.signals.dwell}`:'بدون قياس (التتبع متوقف)';
+    const b=x.behaviour||{opened:'',openedCount:'',audio:'',backs:'',finished:'',stoppedAt:'',text:'مفيش سلوك متسجل',pace:'مش مقاسة',style:'مش مقاس',reading:'مش مقاس'};
+    return [
+      x.num,
+      SS.dayStamp(x.start),
+      SS.clock(x.start),
+      x.end?SS.clock(x.end):'',
+      x.end?Math.round((x.end-x.start)/60000):'',
+      x.end?'منتهية':'شغالة',
+      (p.needs||[]).map((n)=>NEED_LABEL[n]||n).join('، '),
+      (x.added||[]).map((n)=>NEED_LABEL[n]||n).join('، '),
+      AGE_LABEL[p.age]||'',
+      BG_LABEL[p.bg]||'',
+      p.duration||'',
+      prefs.join('، '),
+      ov.join('، '),
+      x.category||'',
+      x.route||'',
+      list.length,
+      list.map((m)=>m.name).join(' ← '),
+      list.map((m)=>m.name+': '+SS.mins(m.sec)+' د').join('، '),
+      totalMin,
+      b.opened||'',
+      b.openedCount==null?'':b.openedCount,
+      b.audio==null?'':b.audio,
+      b.backs==null?'':b.backs,
+      b.finished==null?'':(b.finished?'أيوه':'لأ'),
+      b.stoppedAt||'',
+      b.text||'',
+      b.pace||'',
+      b.style||'',
+      b.reading||'',
+      b.adjust||'مفيش تعديل',
+      (x.notes||[]).map((n)=>n.name+': '+n.text).join(' | '),
+      (x.notes||[]).length,
+      SURVEY_LABEL[x.survey||'none']||'',
+      (x.answers&&x.answers.q1)||'',
+      (x.answers&&x.answers.q2)||'',
+      (x.answers&&x.answers.q3)||'',
+      sig
+    ];
+  });
+  const headers=['رقم الزائر','التاريخ','وقت البداية','وقت النهاية','المدة (دقيقة)','الحالة','الاحتياجات المعلنة','احتياجات أضافها الموديل','الفئة العمرية','الخلفية','الوقت المتاح (دقيقة)','التفضيلات','قرارات الزائر الأخيرة','التصنيف','المسار','عدد المحطات المزارة','المحطات المزارة','الدقائق عند كل محطة','إجمالي دقائق المحطات','المحطات اللي فتح تفاصيلها','عدد فتح التفاصيل','عدد مرات سماع الصوت','عدد الرجوع لورا','كمّل المسار؟','وقف عند','الوصف السلوكي','الوتيرة','الأسلوب','القراءة','التعديلات في النص','ملاحظات الدفتر','عدد الملاحظات','الاستبيان بعد الجولة','سؤال ١: ليه اخترت كده','سؤال ٢: إيه اللي كان مش واضح','سؤال ٣: هتستخدمه تاني وليه','إشارات التتبع (GPS)'];
+  SS.downloadText(SS.csvText(headers,rows),'montazah-visits-'+SS.dayStamp(Date.now())+'.csv');
+  csvMsg='اتنزل ملف الزيارات ('+SS.arDigits(all.length)+' صف). هتلاقيه في مجلد التنزيلات على الجهاز.';
+  render();
+}
+
 /* ---------- render ---------- */
 let lastTab = null;
 function render() {
+  if (screen) { document.getElementById('app').innerHTML = (screen === 'wizard' && S) ? wizardHtml() : sessionScreen(); return; }
   const act = document.activeElement;
   const keep = act && act.dataset && (act.dataset.f || act.dataset.s) ? { k: act.dataset.f ? 'f' : 's', v: act.dataset.f || act.dataset.s } : null;
   const open = [...document.querySelectorAll('details[open] > summary')].map((s) => s.textContent.trim());
@@ -730,6 +1173,98 @@ document.addEventListener('click', (e) => {
   const [a, x, y] = t.dataset.act.split(':');
   const best = compute(ctx()).best;
   switch (a) {
+    /* ---------- الجلسات ---------- */
+    case 'startSession': {
+      const el = document.querySelector('[data-sessnum]');
+      const n = parseInt(el ? el.value : '', 10);
+      startSession(Number.isFinite(n) && n > 0 ? n : SS.nextNumber(sessions, S));
+      return;
+    }
+    case 'resumeSession': resumeSession(); return;
+    case 'wiz': {
+      if (!S) return;
+      const st = WIZ[S.wizStep == null ? 0 : S.wizStep];
+      if (!st) return;
+      if (st.id === 'needs') P.needs = P.needs.includes(x) ? P.needs.filter((n) => n !== x) : [...P.needs, x];
+      else if (st.id === 'prefs') P.prefs[x] = !P.prefs[x];
+      else if (st.id === 'age') P.age = x;
+      else if (st.id === 'bg') P.bg = x;
+      else if (st.id === 'dur') P.duration = Number(x);
+      saveP();
+      if (st.multi) { render(); return; }
+      wizNext(); return;
+    }
+    case 'wizNext': wizNext(); return;
+    case 'wizBack': {
+      if (!S) return;
+      S.wizStep = Math.max(0, (S.wizStep == null ? 0 : S.wizStep) - 1);
+      SS.saveActive(S); render(); window.scrollTo(0, 0); return;
+    }
+    case 'wizDone': {
+      if (!S) return;
+      S.wizStep = null; S.wizDone = true; SS.saveActive(S);
+      screen = null; tab = 'visit'; history.replaceState(null, '', '#visit');
+      render(); window.scrollTo(0, 0); return;
+    }
+    case 'wizCancel': {
+      if (!S) return;
+      S.wizStep = null; SS.saveActive(S);
+      screen = null; tab = 'visit'; history.replaceState(null, '', '#visit');
+      render(); window.scrollTo(0, 0); return;
+    }
+    case 'saveAnswers': {
+      if (!S) return;
+      const vals = {};
+      document.querySelectorAll('[data-ans]').forEach((el) => { vals[el.dataset.ans] = el.value.trim(); });
+      S.answers = { q1: vals.q1 || '', q2: vals.q2 || '', q3: vals.q3 || '' };
+      SS.saveActive(S);
+      ansMsg = 'اتحفظت الإجابات.';
+      render(); return;
+    }
+    case 'dismissAdapt': {
+      if (!S) return;
+      S.adapt = { ...(S.adapt || {}), note: '' };
+      SS.saveActive(S); render(); return;
+    }
+    case 'shorten': {
+      P.overrides.shorter = true; saveP();
+      if (S) { S.adapt = { ...(S.adapt || {}), note: 'قصّرت المسار عشان تخلص في وقتك.' }; SS.saveActive(S); }
+      render(); return;
+    }
+    case 'wizRestart': {
+      if (!S) return;
+      S.wizStep = 0; SS.saveActive(S);
+      screen = 'wizard'; render(); window.scrollTo(0, 0); return;
+    }
+    case 'skipSession': screen = null; tab = 'edit'; history.replaceState(null, '', '#edit'); render(); window.scrollTo(0, 0); return;
+    case 'newVisit': screen = 'start'; render(); window.scrollTo(0, 0); return;
+    case 'newSessionFromResume':
+    case 'endSession': {
+      if (!t.dataset.confirm) { t.dataset.confirm = '1'; t.textContent = 'متأكد؟ اضغط تاني'; return; }
+      endSession(); return;
+    }
+    case 'exportCsv': exportCsv(); return;
+    case 'wipeSessions': {
+      if (!t.dataset.confirm) { t.dataset.confirm = '1'; t.textContent = 'متأكد؟ اضغط تاني'; return; }
+      sessions = SS.saveSessions([]); csvMsg = ''; render(); return;
+    }
+    case 'hereNow': {
+      if (!S) return;
+      const target = nextStationToMark();
+      if (!target) return;
+      live.arrived.push(target.name);
+      live.current = null;
+      SS.markVisit(S, target.name);
+      SS.saveActive(S);
+      updateAdapt();
+      render(); return;
+    }
+    case 'undoVisit': {
+      if (!S) return;
+      SS.undoVisit(S); SS.saveActive(S);
+      if (live.arrived.length) live.arrived.pop();
+      render(); return;
+    }
     case 'need': P.needs = P.needs.includes(x) ? P.needs.filter((n) => n !== x) : [...P.needs, x]; break;
     case 'age': P.age = x; break;
     case 'bg': P.bg = x; break;
@@ -738,8 +1273,24 @@ document.addEventListener('click', (e) => {
     case 'ov': P.overrides[x] = !P.overrides[x]; break;
     case 'fb': P.feedback = x; break;
     case 'regen': P.signals = { speed: ['بطيئة', 'متوسطة', 'سريعة'][Math.floor(Math.random() * 3)], stops: 1 + Math.floor(Math.random() * 5), backtracks: Math.floor(Math.random() * 4), dwell: Math.random() > .5 ? 'طويلة' : 'قصيرة' }; break;
-    case 'open': openStop = openStop === x ? null : x; break;
+    case 'open': {
+      const wasOpen = openStop === x;
+      openStop = wasOpen ? null : x;
+      if (!wasOpen && S) {
+        if (!Array.isArray(S.opens)) S.opens = [];
+        S.opens.push({ name: x, t: Date.now() });
+        const idx = best ? best.list.findIndex((st) => st.name === x) : -1;
+        if (idx >= 0) {
+          if (S.maxIdx != null && idx < S.maxIdx) S.backtracks = (S.backtracks || 0) + 1;
+          S.maxIdx = Math.max(S.maxIdx == null ? idx : S.maxIdx, idx);
+        }
+        SS.saveActive(S);
+        updateAdapt();
+      }
+      break;
+    }
     case 'speak': {
+      if (S) { (S.audio = S.audio || []).push({ name: x, t: Date.now() }); SS.saveActive(S); updateAdapt(); }
       const st = Object.values(STOPS).find((s) => s.name === x);
       if (st) { const c = ctx(); const i = best ? best.list.indexOf(st) : -1; say(assistLines(st, c, i >= 0 ? best.list[i + 1] : undefined).map((l) => l.text).join(' ')); }
       return;
@@ -770,6 +1321,7 @@ document.addEventListener('click', (e) => {
 
     /* ---------- الدفتر ---------- */
     case 'noteSave': {
+      if (!S) { noteMsg = 'مفيش زيارة شغالة، فالملاحظة مش هتتحفظ. ابدأ زيارة الأول.'; render(); return; }
       const ta = document.querySelector('[data-notetext]'), sel = document.querySelector('[data-notest]');
       const text = ta ? ta.value.trim() : '';
       const name = sel ? sel.value : noteStationName();
@@ -836,10 +1388,25 @@ document.addEventListener('input', (e) => {
   if (!el || !el.dataset) return;
   if (el.dataset.notetext != null) noteDraft = el.value;
   if (el.dataset.askin != null) askDraft = el.value;
+  if (el.dataset.ans != null && S) {
+    if (!S.answers) S.answers = { q1: '', q2: '', q3: '' };
+    S.answers[el.dataset.ans] = el.value;
+    if (el.tagName === 'TEXTAREA') SS.saveActive(S);
+  }
+  if (el.dataset.sessnum != null) {
+    const lab = document.querySelector('[data-sesslabel]');
+    const v = (el.value || '').trim();
+    if (lab) lab.textContent = SS.arDigits(v || SS.nextNumber(sessions, S));
+  }
 });
 document.addEventListener('keydown', (e) => {
   const el = e.target;
   if (el && el.dataset && el.dataset.askin != null && e.key === 'Enter') { e.preventDefault(); runAsk(el.value); }
+  if (el && el.dataset && el.dataset.sessnum != null && e.key === 'Enter') {
+    e.preventDefault();
+    const n = parseInt(el.value, 10);
+    startSession(Number.isFinite(n) && n > 0 ? n : SS.nextNumber(sessions, S));
+  }
 });
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 render();
